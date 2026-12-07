@@ -1,6 +1,6 @@
 # 0008. Keep long-term memory in a local SQLite file, served through ELYSIA's MCP server
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-06
 
 ## Context

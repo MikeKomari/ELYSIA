@@ -38,9 +38,9 @@ Two internal interfaces. Neither is network-exposed.
 | Direction | Event | Payload |
 |---|---|---|
 | core → UI | `state` | `{state: boot\|idle\|listening\|thinking\|speaking\|error, reason?}` |
-| core → UI | `level` | `{v: 0..1}`, about 30 per second while speaking or listening |
+| core → UI | `level` | `{l: 0..1}`, about 30 per second while speaking or listening |
 | core → UI | `subtitle` | `{turn_id, who: user\|elysia, text, final: bool}` |
-| core → UI | `task` | `{id, title, status: pending\|running\|done\|blocked}` |
+| core → UI | `task` | `{task_id, title, status: pending\|running\|done\|blocked}` |
 | core → UI | `mode` | `{mode: compact\|hud}` |
 | UI → core | `activate` | `{}` (click on signet) |
 | UI → core | `cancel` | `{}` (stop speaking / cancel turn) |
@@ -48,7 +48,7 @@ Two internal interfaces. Neither is network-exposed.
 | UI → core | `text_input` | `{text}` |
 
 Every message carries `{"v":1,"type":...,"id":<uuid>,"ts":<iso>}`. The UI is display-only: if it restarts, the core resends the current state, mode and open tasks.
-`OPEN QUESTION:` turn this table into a formal AsyncAPI 3.0 file (`docs/api/ui-events.asyncapi.yaml`) before writing code.
+The formal contract is [`api/ui-events.asyncapi.yaml`](api/ui-events.asyncapi.yaml) (AsyncAPI 3.0). If it and this table disagree, the YAML file wins.
 
 **2. Claude Code ↔ Tools MCP server** (MCP over stdio). Tools: `open_app(name)`, `close_app(name)`, `media_control(action, value?)`, `open_url(url)`, `remember(kind, content)`, `recall(query, limit≤5)`, `forget(memory_id)`. Each returns `{ok, message}` and is logged. `open_app` and `close_app` match `name` against `apps.yaml` only.
 
@@ -108,7 +108,6 @@ See the [ADR index](adr/README.md).
 2. Pro usage limits per window, and current terms for driving Claude Code from a personal tool ([ADR 0002](adr/0002-claude-code-headless-as-the-brain.md)).
 3. Fish Audio vs. Groq speech recognition comparison ([ADR 0004](adr/0004-speech-to-text-provider.md)).
 4. Cold-start time of `claude -p`, to confirm the persistent-session choice.
-5. AsyncAPI file for the UI events.
-6. Conversation idle timeout.
-7. Packaging.
-8. Wake-word barge-in while ELYSIA is speaking: needs echo cancellation. Measure whether Windows' built-in echo cancellation is enough.
+5. Conversation idle timeout.
+6. Packaging.
+7. Wake-word barge-in while ELYSIA is speaking: needs echo cancellation. Measure whether Windows' built-in echo cancellation is enough.

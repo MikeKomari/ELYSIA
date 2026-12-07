@@ -56,6 +56,11 @@ Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge o
 | [Failure modes](docs/failure-modes.md) | What breaks and what happens then |
 | [Runbook](docs/runbook.md) | What to do when it breaks |
 
+## Inspiration
+ELYSIA is a personal fan project, heavily inspired by **Elysia** from *Honkai Impact 3rd* and **Cyrene** from *Honkai: Star Rail*. Her name, her calm and warm personality, and her lavender signet all come from them.
+
+ELYSIA is not affiliated with or endorsed by HoYoverse. The characters and their emblem art belong to HoYoverse. The emblem is not included in this repo: you trace it locally from your own image (see [ADR 0011](docs/adr/0011-emblem-art-stays-local.md)), so a fresh clone shows a placeholder signet.
+
 ## Status
 - **Done:** design docs; signet prototype (1.8 s line-draw boot, endless idle loop, all states, compact and HUD modes, subtitles, task list); emblem tracer.
 - **Next:** phase 1a, the core voice loop (wake word → speech-to-text → Claude Code → Fish Audio).

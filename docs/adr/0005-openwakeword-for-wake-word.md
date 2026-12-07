@@ -1,6 +1,6 @@
 # 0005. Use openWakeWord for "Elysia" / "Ely", plus hotkey and click
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-06
 
 ## Context

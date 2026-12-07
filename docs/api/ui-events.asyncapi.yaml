@@ -1,0 +1,191 @@
+asyncapi: 3.0.0
+info:
+  title: ELYSIA core <-> signet UI events
+  version: 1.0.0
+  description: |
+    Local WebSocket link between the ELYSIA core (Python) and the signet UI (Tauri).
+    The core is the server and the only source of truth; the UI only displays and forwards clicks/keys.
+    Rules:
+    - Bound to 127.0.0.1 only. The UI connects with the per-launch token given on its command line.
+    - The server rejects any Origin other than the Tauri app's.
+    - Every message is one JSON object with the common envelope (v, type, id, ts).
+    - On (re)connect the core immediately sends the current `state`, `mode` and every open `task`,
+      so a restarted UI catches up without replaying history.
+    - Unknown `type` values are ignored by the receiver (forward compatibility). Breaking changes bump `v`.
+
+servers:
+  local:
+    host: 127.0.0.1:{port}
+    protocol: ws
+    pathname: /
+    description: Port chosen free at start-up and passed to the UI with the token.
+    variables:
+      port:
+        default: '47321'
+    bindings:
+      ws:
+        query:
+          type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              description: Random 32-byte value, base64url, new on every launch.
+
+channels:
+  events:
+    address: /
+    messages:
+      state: { $ref: '#/components/messages/state' }
+      level: { $ref: '#/components/messages/level' }
+      subtitle: { $ref: '#/components/messages/subtitle' }
+      task: { $ref: '#/components/messages/task' }
+      mode: { $ref: '#/components/messages/mode' }
+      activate: { $ref: '#/components/messages/activate' }
+      cancel: { $ref: '#/components/messages/cancel' }
+      setMode: { $ref: '#/components/messages/setMode' }
+      textInput: { $ref: '#/components/messages/textInput' }
+
+operations:
+  coreSendsToUi:
+    action: send
+    channel: { $ref: '#/channels/events' }
+    summary: Core pushes what the signet should show.
+    messages:
+      - $ref: '#/channels/events/messages/state'
+      - $ref: '#/channels/events/messages/level'
+      - $ref: '#/channels/events/messages/subtitle'
+      - $ref: '#/channels/events/messages/task'
+      - $ref: '#/channels/events/messages/mode'
+  coreReceivesFromUi:
+    action: receive
+    channel: { $ref: '#/channels/events' }
+    summary: UI forwards the owner's clicks, keys and typed input.
+    messages:
+      - $ref: '#/channels/events/messages/activate'
+      - $ref: '#/channels/events/messages/cancel'
+      - $ref: '#/channels/events/messages/setMode'
+      - $ref: '#/channels/events/messages/textInput'
+
+components:
+  schemas:
+    Envelope:
+      type: object
+      required: [v, type, id, ts]
+      properties:
+        v: { type: integer, const: 1, description: Protocol version. }
+        type: { type: string }
+        id: { type: string, format: uuid, description: Unique per message; receivers may de-duplicate on it. }
+        ts: { type: string, format: date-time, description: UTC, set by the sender. }
+    State:
+      type: string
+      enum: [boot, idle, listening, thinking, speaking, error]
+    Mode:
+      type: string
+      enum: [compact, hud]
+    TaskStatus:
+      type: string
+      enum: [pending, running, done, blocked]
+
+  messages:
+    state:
+      name: state
+      summary: The signet's state changed.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [state]
+            properties:
+              type: { const: state }
+              state: { $ref: '#/components/schemas/State' }
+              reason: { type: string, maxLength: 120, description: 'Short, human-readable; shown with error state, e.g. "Voice key missing."' }
+    level:
+      name: level
+      summary: Voice level for the speaking/listening pulse. Sent about 30 times a second; may be dropped.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [l]
+            properties:
+              type: { const: level }
+              l: { type: number, minimum: 0, maximum: 1 }
+    subtitle:
+      name: subtitle
+      summary: Subtitle text. Partial updates share turn_id and who; the last one has final=true.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [turn_id, who, text, final]
+            properties:
+              type: { const: subtitle }
+              turn_id: { type: string, format: uuid }
+              who: { type: string, enum: [user, elysia] }
+              text: { type: string, maxLength: 2000, description: Full text so far (not a delta), so a dropped update is harmless. }
+              final: { type: boolean }
+    task:
+      name: task
+      summary: Create or update one task-list row (upsert by id).
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [task_id, title, status]
+            properties:
+              type: { const: task }
+              task_id: { type: string }
+              title: { type: string, maxLength: 80 }
+              status: { $ref: '#/components/schemas/TaskStatus' }
+    mode:
+      name: mode
+      summary: Display mode the UI must show.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [mode]
+            properties:
+              type: { const: mode }
+              mode: { $ref: '#/components/schemas/Mode' }
+    activate:
+      name: activate
+      summary: Owner clicked the signet (same as the hotkey).
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              type: { const: activate }
+    cancel:
+      name: cancel
+      summary: Stop speaking and cancel the current turn.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              type: { const: cancel }
+    setMode:
+      name: set_mode
+      summary: Owner asked for a different display mode (double-click). The core answers with `mode`.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [mode]
+            properties:
+              type: { const: set_mode }
+              mode: { $ref: '#/components/schemas/Mode' }
+    textInput:
+      name: text_input
+      summary: Typed message from the HUD input box; handled like a spoken turn.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [text]
+            properties:
+              type: { const: text_input }
+              text: { type: string, minLength: 1, maxLength: 2000 }

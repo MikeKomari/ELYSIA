@@ -1,6 +1,6 @@
 # 0009. Build the core as one Python program (a modular monolith)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-06
 
 ## Context

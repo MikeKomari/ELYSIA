@@ -1,6 +1,6 @@
 # 0002. Use Claude Code in headless mode as the brain, on the Claude Pro subscription
 
-- **Status:** Accepted (subscription: decided by owner) · Proposed (persistent-session mechanism)
+- **Status:** Accepted
 - **Date:** 2026-12-06
 
 ## Context

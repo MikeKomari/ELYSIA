@@ -1,6 +1,6 @@
 # 0006. Signet UI: Tauri window rendering SVG with CSS 3D (no WebGL)
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-06
 
 ## Context
