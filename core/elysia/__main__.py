@@ -1,0 +1,79 @@
+"""Run the ELYSIA core.
+
+    python -m elysia            # normal run (the Tauri UI will launch itself here in step 5)
+    python -m elysia --dev      # also accepts the prototype page opened from disk, and prints its URL
+
+Until voice lands, type to ELYSIA in this terminal (or in the HUD's text box).
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+from urllib.parse import quote
+
+from . import __version__, config, logs, paths, persona
+from .actions.apps import AppRegistry
+from .brain.session import ClaudeSession, write_mcp_config
+from .memory.store import MemoryStore
+from .orchestrator.core import Orchestrator
+from .ui_bridge.server import UiBridge
+
+log = logging.getLogger("elysia")
+
+
+async def run(dev: bool) -> None:
+    settings = config.load_settings()
+    log_path = logs.setup(settings.log_level)
+    log.info("ELYSIA core %s starting (log: %s)", __version__, log_path)
+
+    store = MemoryStore(paths.db_path())
+    registry = AppRegistry(config.load_apps())
+    mcp_config = write_mcp_config(paths.data_dir() / "mcp.json", settings.extra_mcp_servers)
+    brain = ClaudeSession(settings.claude_command, settings.model, mcp_config,
+                          persona.system_prompt(store.profile()), paths.workspace_dir(),
+                          settings.turn_timeout_seconds)
+    bridge = UiBridge(port=settings.ui_port, allow_file_origin=dev)
+    orch = Orchestrator(bridge, brain, registry, store)
+    bridge.on_inbound = orch.on_ui
+    await bridge.start()
+
+    if dev:
+        page = (paths.repo_root() / "prototype" / "signet" / "index.html").as_uri()
+        print(f"\nOpen the signet:\n  {page}?ws={bridge.port}&token={quote(bridge.token)}\n", flush=True)
+
+    await bridge.set_state("boot")
+    await asyncio.sleep(1.8)   # matches the signet's boot animation
+    await bridge.set_state("idle")
+    print("Type to ELYSIA (Ctrl+C to quit).", flush=True)
+
+    loop = asyncio.get_running_loop()
+    try:
+        while True:
+            line = await loop.run_in_executor(None, sys.stdin.readline)
+            if not line:
+                await asyncio.Event().wait()   # stdin closed (e.g. started by Tauri): keep serving the UI
+            if line.strip():
+                reply = await orch.submit(line)
+                print(f"ELYSIA: {reply}", flush=True)
+    finally:
+        await brain.stop()
+        await bridge.stop()
+        if orch.conversation_id:
+            store.end_conversation(orch.conversation_id)
+        store.close()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="elysia", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dev", action="store_true", help="allow the prototype page from disk and print its URL")
+    args = ap.parse_args()
+    try:
+        asyncio.run(run(args.dev))
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,16 @@
+# Apps ELYSIA may open and close (ADR 0007). Nothing outside this list can be launched or closed.
+# launch:  a path to the .exe, or a URI such as "spotify:"
+# process: the image name shown in Task Manager > Details, used to close it normally (never force-killed)
+apps:
+  - name: Spotify
+    launch: "spotify:"
+    process: Spotify.exe
+    aliases: [music]
+  - name: WhatsApp
+    launch: "whatsapp:"
+    process: WhatsApp.exe
+    aliases: [whats app]
+  - name: Calculator
+    launch: "calculator:"
+    process: CalculatorApp.exe
+    aliases: [calc]

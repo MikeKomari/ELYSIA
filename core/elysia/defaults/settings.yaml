@@ -1,0 +1,12 @@
+# ELYSIA settings. Restart ELYSIA after editing.
+model: haiku                 # Claude model for conversation (haiku is fastest)
+claude_command: [claude]     # how to start Claude Code
+hotkey: win+alt+e            # talk hotkey (ADR 0005)
+hotkey_fallback: ctrl+shift+alt+e
+followup_seconds: 6          # keep listening this long after a reply, no wake word needed
+conversation_idle_minutes: 10
+turn_timeout_seconds: 90
+ui_port: 0                   # 0 = pick a free port
+log_level: INFO
+# Extra MCP servers. Review each against ADR 0007 (no messaging, no file changes, no shell) before adding.
+extra_mcp_servers: {}
