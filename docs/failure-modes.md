@@ -1,0 +1,20 @@
+# Failure modes
+
+Nothing is built yet, so no detection exists. "Planned" names the signal the code must add. Each row links to the runbook.
+
+| Component | Failure | How we detect it | What the owner sees | What happens automatically | What a human does |
+|---|---|---|---|---|---|
+| Claude Code | Not installed or signed out | Planned: start-up check on the `system/init` event | Signet error state, "Sign in to Claude Code." | Fast-path app commands still work | [Claude Code signed out](runbook.md#claude-code-signed-out) |
+| Claude Code | Pro usage limit reached | Planned: error event in the stream | "I've hit my usage limit. Back at <time>." | Fast path keeps working; chat paused | [Usage limit](runbook.md#usage-limit-reached) |
+| Claude Code | Process crashes or hangs | Planned: exit code; no event for 30 s during a turn | Signet returns to idle, "Lost my train of thought, say that again?" | Restart with backoff (1 s, 5 s, 30 s); resume the session ID | [Claude Code crash loop](runbook.md#claude-code-crash-loop) |
+| Fish Audio TTS | Down, slow (> 2 s to first audio) or key rejected | Planned: HTTP status / timeout per request | Edge-TTS voice, then subtitles only; warning on signet | Fall back per [ADR 0003](adr/0003-fish-audio-for-voice.md) | [Fish Audio failure](runbook.md#fish-audio-failure) |
+| Speech-to-text | Down or slow | Planned: HTTP status / timeout | "I didn't catch that." | Retry once, then Groq fallback if configured | [Fish Audio failure](runbook.md#fish-audio-failure) |
+| Network | Offline | Planned: all cloud calls fail | Error state, "I'm offline." | Fast path still works (open/close apps) | [Offline](runbook.md#offline) |
+| Microphone | Missing, muted or taken by another app | Planned: audio device error at open | Signet error, "I can't hear you." | Retry device every 10 s | [No microphone](runbook.md#no-microphone) |
+| Wake word | Too many false wakes, or misses | Planned: wake events with no speech after | Signet wakes on its own, or ignores the name | None | [Wake word tuning](runbook.md#wake-word-tuning) |
+| Signet UI | Window crashes | Planned: WebSocket disconnect | Signet disappears; voice still works | Core relaunches UI once, then stays voice-only | [UI gone](runbook.md#ui-gone) |
+| Memory DB | Locked, corrupt or disk full | Planned: SQLite error on write | Replies still work; "I couldn't save that." | Writes skipped and logged; reads continue if possible | [Memory database problem](runbook.md#memory-database-problem) |
+| Secrets | Fish Audio key missing or expired | Planned: start-up check, 401 on call | Error state, "Voice key missing." | Fall back to Edge-TTS | [Fish Audio failure](runbook.md#fish-audio-failure) |
+| Bad update | New build fails to start or misbehaves | Planned: start-up health check fails | Signet stuck in error or absent | None | [Roll back](runbook.md#roll-back) |
+| RAM | Working set grows past 1 GB | Planned: self-check every 5 min | Warning on signet | Restart Claude Code session if it is the cause | [High memory](runbook.md#high-memory) |
+| Tools MCP | App not in `apps.yaml`, or launch fails | Tool returns `ok: false` | "I can't open that yet." | None | [Add an app](runbook.md#add-an-app) |

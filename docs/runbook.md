@@ -1,0 +1,78 @@
+# Runbook
+
+ELYSIA isn't built yet. Steps below use standard Windows and Claude Code commands. Steps that depend on code not yet written say so.
+
+## Run the signet prototype
+Once, generate your emblem's shape file (it stays local, see [ADR 0011](adr/0011-emblem-art-stays-local.md)):
+```
+pip install opencv-python-headless numpy potracer
+python tools/trace_signet.py <path-to-emblem.jpg> prototype/signet/assets/signet-shape.js
+```
+Use a dark-on-light image; add `--invert` for light-on-dark. Then open `prototype/signet/index.html` in Edge or Chrome. Keys: `1`–`5` switch states, `B` replays the boot animation, `F` switches compact/HUD, `S` runs a demo conversation, `D` hides the controls.
+
+## Deploy
+`OPEN QUESTION:` no installer yet (see [TSD §Deployment](TSD.md#deployment-and-environments)).
+
+## Roll back
+`OPEN QUESTION:` depends on packaging. Planned: point the start-up shortcut at the previous release folder, restart ELYSIA, and confirm the signet reaches the idle state.
+
+## Claude Code signed out
+- **Symptom:** signet error, "Sign in to Claude Code."
+- **Check:** in PowerShell, run `claude --version`, then `claude` and type `/status`.
+- **Fix:** in `claude`, run `/login` and sign in with the Pro account. Restart ELYSIA.
+- **Roll back if the fix fails:** reinstall Claude Code from the official instructions.
+- **Escalate to:** Anthropic support status page / Claude Code issues.
+
+## Usage limit reached
+- **Symptom:** "I've hit my usage limit."
+- **Check:** run `claude` and type `/status` to see when the usage window resets.
+- **Fix:** wait for the reset. Fast-path app commands keep working meanwhile.
+- **Escalate to:** consider a higher plan if this happens most days (track in the turn log).
+
+## Claude Code crash loop
+- **Symptom:** ELYSIA keeps losing the conversation.
+- **Check:** the last 50 lines of today's log: `Get-Content $env:LOCALAPPDATA\ELYSIA\logs\elysia-<date>.jsonl -Tail 50` (once logging exists).
+- **Fix:** update Claude Code; if the stream format changed, pin the last working version in `settings.yaml`.
+- **Roll back if the fix fails:** reinstall the previous Claude Code version.
+
+## Fish Audio failure
+- **Symptom:** robotic fallback voice or subtitles only; "Voice key missing."
+- **Check:** `Test-NetConnection api.fish.audio -Port 443`; check the Fish Audio status page and account balance.
+- **Fix:** if the key changed, store the new one: `python -m keyring set elysia fish_api_key` (keyring CLI; works once the core's dependencies are installed). Restart ELYSIA.
+- **Escalate to:** Fish Audio support.
+
+## Offline
+- **Symptom:** "I'm offline."
+- **Check:** `Test-NetConnection api.anthropic.com -Port 443`.
+- **Fix:** restore the network. ELYSIA recovers on the next turn.
+
+## No microphone
+- **Symptom:** "I can't hear you."
+- **Check:** Settings → Privacy & security → Microphone: access on for desktop apps. Settings → System → Sound → Input: correct device selected.
+- **Fix:** close apps holding the mic exclusively (some call apps do), then wait about 10 seconds.
+
+## Hotkey not working
+- **Symptom:** `Win+Alt+E` does nothing; the log says the hotkey is taken (planned).
+- **Fix:** ELYSIA falls back to `Ctrl+Shift+Alt+E`. To pick another, set `hotkey` in `settings.yaml` (planned) and restart.
+
+## Wake word tuning
+- **Symptom:** wakes on its own, or ignores "Elysia".
+- **Fix:** adjust `wake.threshold` in `settings.yaml` (planned): raise it for false wakes, lower it for misses. Retrain the custom model with more negative samples if needed.
+
+## UI gone
+- **Symptom:** no signet on screen, but ELYSIA still answers.
+- **Fix:** say "Elysia, show yourself" or use the tray icon (planned) to relaunch the UI. If it fails again, restart ELYSIA.
+
+## Memory database problem
+- **Symptom:** "I couldn't save that."
+- **Check:** free disk space; `%LOCALAPPDATA%\ELYSIA\elysia.db` exists. Run `sqlite3 elysia.db "PRAGMA integrity_check;"` if `sqlite3` is installed.
+- **Fix:** free disk space. If corrupt, stop ELYSIA, rename the file, and restore the latest backup (planned: daily copy to `backups\`).
+
+## High memory
+- **Symptom:** warning on the signet.
+- **Check:** `Get-Process | Where-Object { $_.ProcessName -match 'elysia|claude|msedgewebview2' } | Sort-Object WorkingSet64 -Descending | Select-Object -First 10 ProcessName, @{n='MB';e={[int]($_.WorkingSet64/1MB)}}`
+- **Fix:** say "Elysia, new conversation" to restart the Claude Code session; restart ELYSIA if the core itself is large, and report the log.
+
+## Add an app
+- **Symptom:** "I can't open that yet."
+- **Fix:** add an entry to `apps.yaml` (planned format: `name`, `aliases`, `launch` as a path or URI such as `spotify:`, `process` for closing). Restart ELYSIA or say "Elysia, reload apps".

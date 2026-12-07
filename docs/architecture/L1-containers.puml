@@ -1,0 +1,38 @@
+@startuml L1-containers
+title ELYSIA — L1 Containers (all on the owner's Windows PC unless marked cloud)
+skinparam shadowing false
+skinparam defaultFontName Segoe UI
+skinparam componentStyle rectangle
+
+actor "Owner" as owner
+
+package "ELYSIA (Windows PC)" {
+  component "Signet UI\n[Tauri + WebView2, SVG/CSS]\ncompact orb · full-screen HUD" as ui
+  component "ELYSIA Core\n[Python 3.12]\naudio · wake word · speech · orchestrator\nfast-path intents · UI bridge" as core
+  component "ELYSIA Tools MCP server\n[Python, same package]\nopen_app · close_app · media_control\nopen_url · remember · recall · forget" as mcp
+  component "Claude Code CLI\n[headless, stream-json]" as cc
+  database "Memory\n[SQLite + FTS5, WAL]" as db
+  file "Config\n[apps.yaml, settings.yaml]" as cfg
+  database "Secrets\n[Windows Credential Manager]" as sec
+}
+
+cloud "Anthropic API\n(Pro subscription)" as anthropic
+cloud "Fish Audio\n(TTS + ASR)" as fish
+component "Windows apps" as apps
+
+owner --> core : microphone audio
+core --> owner : speaker audio
+owner --> ui : click, double-click, hotkey
+ui <--> core : events: state, level, subtitle, task, mode\n(WebSocket 127.0.0.1, per-launch token)
+core <--> cc : user turns in / JSON events out\n(stdin / stdout, stream-json)
+cc --> anthropic : HTTPS
+cc --> mcp : tool calls (MCP over stdio)
+mcp --> apps : launch / WM_CLOSE (allowlist)
+core --> apps : fast-path open/close (allowlist)
+mcp --> db : read / write facts (SQL)
+core --> db : profile summary, conversation log (SQL)
+core --> fish : speech audio → text, text → speech\n(HTTPS / WebSocket)
+core --> cfg : read
+mcp --> cfg : read allowlist
+core --> sec : read Fish API key
+@enduml

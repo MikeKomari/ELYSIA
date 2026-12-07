@@ -1,0 +1,28 @@
+@startuml L0-context
+title ELYSIA — L0 System context
+skinparam shadowing false
+skinparam defaultFontName Segoe UI
+skinparam rectangle {
+  BackgroundColor #F3ECFF
+  BorderColor #7D5AD8
+}
+
+actor "Owner" as owner
+rectangle "ELYSIA\n(desktop assistant on Windows)" as elysia #D9CAFF
+cloud "Anthropic\n(Claude, via Claude Code\non Pro subscription)" as anthropic
+cloud "Fish Audio\n(text-to-speech,\nspeech-to-text)" as fish
+cloud "Web\n(search results, pages)" as web
+rectangle "Windows apps\n(Spotify, WhatsApp, browser…)" as apps
+
+owner --> elysia : voice ("Elysia…"), hotkey, click
+elysia --> owner : spoken reply, subtitles, task list
+elysia --> anthropic : prompts, tool results (HTTPS, via Claude Code)
+elysia --> fish : command audio / reply text (HTTPS, WebSocket)
+anthropic ..> web : web search / fetch (on Claude's side)
+elysia --> apps : open / close (allowlisted)
+
+legend right
+  Solid arrow: ELYSIA sends or receives.
+  Dotted arrow: done by Anthropic on ELYSIA's behalf.
+endlegend
+@enduml

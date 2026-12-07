@@ -1,0 +1,62 @@
+# ELYSIA
+
+**Embedded Lightweight Yet Sophisticated Intelligent Assistant.** A voice assistant for the Windows desktop. Call her by name, and she answers in a calm, short, human way, opens and closes apps, searches the web, and remembers you between conversations, all within 1 GB of RAM. Her animated signet shows what she's doing, as a small orb in the corner or a full-screen display with subtitles and a task list.
+
+## Architecture at a glance
+```mermaid
+flowchart LR
+  owner([Owner])
+  subgraph pc[Windows PC]
+    ui[Signet UI<br/>Tauri + SVG/CSS]
+    core[ELYSIA Core<br/>Python]
+    cc[Claude Code CLI<br/>headless]
+    mcp[Tools MCP server<br/>allowlisted actions]
+    db[(Memory<br/>SQLite)]
+    apps[Windows apps]
+  end
+  anthropic[(Anthropic<br/>Claude Pro)]
+  fish[(Fish Audio<br/>speech in / out)]
+
+  owner -- voice, hotkey, click --> core
+  core -- spoken reply --> owner
+  ui <-- "state, subtitles, tasks (WebSocket, localhost)" --> core
+  core <-- "turns / events (stdin/stdout)" --> cc
+  cc -- HTTPS --> anthropic
+  cc -- "tool calls (MCP)" --> mcp
+  mcp -- open / close --> apps
+  mcp -- facts --> db
+  core -- "audio / text (HTTPS)" --> fish
+```
+Detailed PlantUML sources live in [`docs/architecture/`](docs/architecture/).
+
+## Quick start
+No runnable app yet. To see the signet, first generate your emblem's shape file. It's kept out of git because the emblem art isn't ours ([ADR 0011](docs/adr/0011-emblem-art-stays-local.md)):
+
+```
+pip install opencv-python-headless numpy potracer
+python tools/trace_signet.py <path-to-emblem.jpg> prototype/signet/assets/signet-shape.js
+```
+
+Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge or Chrome. Without the shape file, a placeholder emblem is shown.
+
+| Key | Action |
+|---|---|
+| `1`–`5` | Idle, listening, thinking, speaking, error |
+| `B` | Replay boot animation |
+| `F` | Switch compact orb / full-screen HUD (or double-click the signet) |
+| `S` | Run a demo conversation |
+| `D` | Hide the prototype controls |
+
+## Docs
+| Doc | What it answers |
+|---|---|
+| [PRD](docs/PRD.md) | What we're building and why |
+| [TSD](docs/TSD.md) | How it's built |
+| [ADRs](docs/adr/README.md) | Why we chose X over Y |
+| [Failure modes](docs/failure-modes.md) | What breaks and what happens then |
+| [Runbook](docs/runbook.md) | What to do when it breaks |
+
+## Status
+- **Done:** design docs; signet prototype (1.8 s line-draw boot, endless idle loop, all states, compact and HUD modes, subtitles, task list); emblem tracer.
+- **Next:** phase 1a, the core voice loop (wake word → speech-to-text → Claude Code → Fish Audio).
+- **Later:** phase 2, the 3D figurine.

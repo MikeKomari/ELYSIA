@@ -1,0 +1,54 @@
+@startuml erd
+title ELYSIA — Memory database (SQLite)
+skinparam shadowing false
+skinparam defaultFontName Segoe UI
+hide circle
+
+entity "conversation" {
+  * id : TEXT <<PK>> (UUID)
+  --
+  * started_at : TEXT (ISO-8601 UTC)
+  ended_at : TEXT
+  claude_session_id : TEXT
+  summary : TEXT
+}
+
+entity "turn" {
+  * id : TEXT <<PK>> (UUID)
+  --
+  * conversation_id : TEXT <<FK>>
+  * role : TEXT (user | elysia)
+  * text : TEXT
+  * created_at : TEXT
+  latency_ms : INTEGER
+}
+
+entity "memory" {
+  * id : TEXT <<PK>> (UUID)
+  --
+  * kind : TEXT (preference | fact | person | topic)
+  * content : TEXT
+  * created_at : TEXT
+  updated_at : TEXT
+  source_turn_id : TEXT <<FK>>
+  forgotten_at : TEXT (soft delete, audit)
+}
+
+entity "memory_fts" {
+  content (FTS5 index over memory.content)
+}
+
+entity "task" {
+  * id : TEXT <<PK>>
+  --
+  * conversation_id : TEXT <<FK>>
+  * title : TEXT
+  * status : TEXT (pending | running | done | blocked)
+  * updated_at : TEXT
+}
+
+conversation ||--o{ turn : has
+conversation ||--o{ task : shows
+turn |o--o{ memory : "source of"
+memory ||--|| memory_fts : indexed by
+@enduml

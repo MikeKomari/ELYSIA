@@ -1,0 +1,27 @@
+@startuml seq-boot
+title ELYSIA — Start-up and health checks
+skinparam shadowing false
+skinparam defaultFontName Segoe UI
+autonumber
+
+participant "Core" as core
+participant "Signet UI" as ui
+participant "Secrets" as sec
+participant "Claude Code" as cc
+participant "Fish Audio" as fish
+
+core -> ui : launch (token on command line)
+ui -> core : connect WebSocket (token)
+core -> ui : state=boot (signet boot animation, ~3 s)
+core -> sec : read Fish API key
+alt key missing
+  core -> ui : state=error, subtitle "Voice key missing."
+end
+core -> cc : start persistent session (stream-json, allowlisted tools)
+cc --> core : system/init event (session id, tools)
+alt Claude Code not signed in or not installed
+  core -> ui : state=error, subtitle "Sign in to Claude Code."
+end
+core -> fish : light health check
+core -> ui : state=idle (endless idle loop)
+@enduml

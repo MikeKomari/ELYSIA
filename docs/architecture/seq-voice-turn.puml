@@ -1,0 +1,42 @@
+@startuml seq-voice-turn
+title ELYSIA — One voice turn (wake → answer → follow-up)
+skinparam shadowing false
+skinparam defaultFontName Segoe UI
+autonumber
+
+actor Owner
+participant "Core: Audio + Wake" as wake
+participant "Core: Orchestrator" as orch
+participant "Signet UI" as ui
+participant "Fish Audio" as fish
+participant "Claude Code" as cc
+participant "Tools MCP" as mcp
+
+Owner -> wake : "Elysia…"
+wake -> orch : wake detected
+orch -> ui : state=listening
+Owner -> wake : "…open Spotify and give me today's tech news"
+wake -> orch : utterance audio (end of speech by VAD)
+orch -> ui : state=thinking
+orch -> fish : speech-to-text
+fish --> orch : text
+orch -> ui : subtitle(who=user, text)
+alt fast path matches ("open/close <app>" only)
+  orch -> orch : launch app from apps.yaml
+  orch -> fish : TTS "Spotify is open."
+else needs Claude
+  orch -> cc : user turn (stdin)
+  cc -> mcp : open_app("spotify")
+  mcp --> cc : ok
+  cc --> orch : tool_use events → task list
+  orch -> ui : task(open Spotify, done)
+  cc --> orch : text deltas
+  orch -> fish : stream TTS per sentence
+  fish --> orch : audio chunks
+  orch -> ui : state=speaking, level 0..1 (~30 Hz), subtitle(who=elysia)
+end
+orch -> Owner : play audio
+orch -> ui : state=listening (follow-up window, no wake word needed)
+... silence for follow-up window ...
+orch -> ui : state=idle
+@enduml
