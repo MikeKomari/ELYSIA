@@ -30,7 +30,18 @@ flowchart LR
 Detailed PlantUML sources live in [`docs/architecture/`](docs/architecture/).
 
 ## Quick start
-No runnable app yet. To see the signet, first generate your emblem's shape file. It's kept out of git because the emblem art isn't ours ([ADR 0011](docs/adr/0011-emblem-art-stays-local.md)):
+Voice isn't built yet; you can talk to ELYSIA by typing. Run the core on Windows (Python 3.12, Claude Code signed in):
+
+```
+cd core
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\python -m elysia --dev
+```
+
+It prints a link to the signet page, connected live. Type in the terminal or the HUD's text box.
+
+To see the signet with your emblem, first generate your emblem's shape file. It's kept out of git because the emblem art isn't ours ([ADR 0011](docs/adr/0011-emblem-art-stays-local.md)):
 
 ```
 pip install opencv-python-headless numpy potracer
@@ -63,5 +74,6 @@ ELYSIA is not affiliated with or endorsed by HoYoverse. The characters and their
 
 ## Status
 - **Done:** design docs; signet prototype (1.8 s line-draw boot, endless idle loop, all states, compact and HUD modes, subtitles, task list); emblem tracer.
-- **Next:** phase 1a, the core voice loop (wake word → speech-to-text → Claude Code → Fish Audio).
+- **Built (phase 1a, steps 1–3):** core skeleton, settings, JSON logs, SQLite memory, UI bridge (WebSocket contract), Claude Code session (locked down, crash-resume), tools MCP server, fast path, typed turns. 31 tests.
+- **Next:** step 4, voice (Fish Audio speech in/out, wake word, hotkey); then step 5, the Tauri window.
 - **Later:** phase 2, the 3D figurine.

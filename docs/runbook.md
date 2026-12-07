@@ -10,6 +10,17 @@ python tools/trace_signet.py <path-to-emblem.jpg> prototype/signet/assets/signet
 ```
 Use a dark-on-light image; add `--invert` for light-on-dark. Then open `prototype/signet/index.html` in Edge or Chrome. Keys: `1`–`5` switch states, `B` replays the boot animation, `F` switches compact/HUD, `S` runs a demo conversation, `D` hides the controls.
 
+## Run the core (development)
+From the repo, on Windows PowerShell:
+```
+cd core
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\python -m pytest
+.venv\Scripts\python -m elysia --dev
+```
+`--dev` prints a link to the signet page connected to the core. Type in the terminal or in the HUD's text box. Settings and the app list are created in `%LOCALAPPDATA%\ELYSIA` on first run.
+
 ## Deploy
 `OPEN QUESTION:` no installer yet (see [TSD §Deployment](TSD.md#deployment-and-environments)).
 
@@ -31,7 +42,7 @@ Use a dark-on-light image; add `--invert` for light-on-dark. Then open `prototyp
 
 ## Claude Code crash loop
 - **Symptom:** ELYSIA keeps losing the conversation.
-- **Check:** the last 50 lines of today's log: `Get-Content $env:LOCALAPPDATA\ELYSIA\logs\elysia-<date>.jsonl -Tail 50` (once logging exists).
+- **Check:** the last 50 lines of today's log: `Get-Content $env:LOCALAPPDATA\ELYSIA\logs\elysia-<date>.jsonl -Tail 50`.
 - **Fix:** update Claude Code; if the stream format changed, pin the last working version in `settings.yaml`.
 - **Roll back if the fix fails:** reinstall the previous Claude Code version.
 

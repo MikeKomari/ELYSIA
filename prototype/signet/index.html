@@ -235,6 +235,14 @@
     border-radius: 999px; padding: 6px 10px; display: none; }
   body.compact #taskBadge.show { display: block; }
 
+  /* ---------- typed input (R-14), live mode only ---------- */
+  #ask { position: fixed; left: 56px; bottom: 40px; width: 300px; display: none; }
+  body.live.hud #ask { display: block; }
+  #ask input { width: 100%; font: 14px "Segoe UI", system-ui, sans-serif; color: var(--text);
+    background: rgba(20,13,38,.85); border: 1px solid rgba(183,156,255,.35); border-radius: 8px; padding: 10px 12px; }
+  #ask input:focus { outline: 2px solid var(--lav); outline-offset: 1px; }
+  #ask input::placeholder { color: var(--muted); }
+
   /* ---------- dev panel (prototype only) ---------- */
   #dev { position: fixed; right: 16px; top: 72px; display: flex; flex-direction: column; gap: 6px; z-index: 10;
     background: rgba(20,13,38,.85); border: 1px solid rgba(183,156,255,.3); border-radius: 10px; padding: 10px; }
@@ -309,6 +317,8 @@
 </section>
 <div id="taskBadge"></div>
 
+<form id="ask" autocomplete="off"><input id="askInput" maxlength="2000" placeholder="Type to ELYSIA…" aria-label="Type to ELYSIA"></form>
+
 <div id="subs" aria-live="polite">
   <div class="who" id="who"></div>
   <div class="line" id="line"></div>
@@ -345,6 +355,8 @@
   "use strict";
   const BOOT_MS = 1800;            // boot animation length (requirement: under 2 s)
   const SHAPE = window.SIGNET_SHAPE || null;
+  const Q = new URLSearchParams(location.search);
+  const LIVE = Q.has("ws");      // connected to the ELYSIA core (see core/elysia/ui_bridge)
   const NS = "http://www.w3.org/2000/svg";
   const $ = (s) => document.querySelector(s);
   const rad = (d) => d * Math.PI / 180;
@@ -470,7 +482,7 @@
     $("#stateLabel").textContent = LABELS[st] || st.toUpperCase();
     document.querySelectorAll("#dev [data-st]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.st === st)));
     clearInterval(levelTimer);
-    if (st === "speaking") {
+    if (st === "speaking" && !LIVE) {
       // stand-in for the real TTS amplitude stream (the core sends level 0..1 at ~30 Hz)
       let v = 0;
       levelTimer = setInterval(() => {
@@ -479,7 +491,7 @@
         body.style.setProperty("--level", v.toFixed(3));
       }, 60);
     } else {
-      body.style.setProperty("--level", st === "listening" ? .25 : 0);
+      if (!LIVE) body.style.setProperty("--level", st === "listening" ? .25 : 0);
     }
   }
 
@@ -562,11 +574,16 @@
   $("#bMode").addEventListener("click", toggleMode);
   $("#bDemo").addEventListener("click", demo);
   const stage = $("#stage");
-  stage.addEventListener("click", () => { if (body.dataset.state === "idle") setState("listening"); else if (body.dataset.state === "listening") setState("idle"); });
-  stage.addEventListener("dblclick", toggleMode);
+  stage.addEventListener("click", () => {
+    if (LIVE) return send("activate");
+    if (body.dataset.state === "idle") setState("listening"); else if (body.dataset.state === "listening") setState("idle");
+  });
+  stage.addEventListener("dblclick", () => LIVE ? send("set_mode", { mode: body.classList.contains("hud") ? "compact" : "hud" }) : toggleMode());
   stage.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); stage.click(); } });
   addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") { if (e.key === "Escape" && LIVE) send("cancel"); return; }
     if (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
+    if (LIVE && e.key === "Escape") return send("cancel");
     const map = { "1": "idle", "2": "listening", "3": "thinking", "4": "speaking", "5": "error" };
     if (map[e.key]) setState(map[e.key]);
     else if (e.key.toLowerCase() === "b") boot();
@@ -576,12 +593,63 @@
   });
   setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], { hour12: false }); }, 1000);
 
-  // URL options for screenshots/tests: ?mode=compact&state=thinking&noboot
-  const q = new URLSearchParams(location.search);
+  /* ---------------- live link to the core (contract: docs/api/ui-events.asyncapi.yaml) ---------------- */
+  let ws = null, retry = 0;
+  function send(type, fields = {}) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ v: 1, type, id: crypto.randomUUID(), ts: new Date().toISOString(), ...fields }));
+  }
+  function showSub(who, text) {
+    clearInterval(subTimer);
+    $("#who").textContent = who === "user" ? "YOU" : "ELYSIA";
+    const line = $("#line");
+    line.className = "line" + (who === "user" ? " user" : "");
+    line.innerHTML = "";
+    for (const w of text.split(/\s+/).filter(Boolean)) {       // textContent: never inject HTML from the core
+      const span = document.createElement("span"); span.className = "on"; span.textContent = w + "\u00a0"; line.appendChild(span);
+    }
+  }
+  function apply(m) {
+    if (m.v !== 1) return;
+    switch (m.type) {
+      case "state":
+        if (m.state === "boot") { boot(); break; }
+        clearTimeout(boot.t); body.classList.remove("booting"); setState(m.state);
+        if (m.state === "error" && m.reason) showSub("elysia", m.reason);
+        if (m.state === "idle") setTimeout(() => { if (body.dataset.state === "idle") clearSubs(); }, 6000);
+        break;
+      case "level": body.style.setProperty("--level", m.l); break;
+      case "subtitle": showSub(m.who, m.text); break;
+      case "mode": setMode(m.mode); break;
+      case "task": {
+        const t = tasks.find(x => x.id === m.task_id);
+        if (t) { t.title = m.title; t.status = m.status; } else tasks.push({ id: m.task_id, title: m.title, status: m.status });
+        renderTasks(); break;
+      }
+    }
+  }
+  function connect() {
+    ws = new WebSocket(`ws://127.0.0.1:${encodeURIComponent(Q.get("ws"))}/?token=${encodeURIComponent(Q.get("token") || "")}`);
+    ws.onopen = () => { retry = 0; tasks.length = 0; renderTasks(); };
+    ws.onmessage = (e) => { try { apply(JSON.parse(e.data)); } catch (err) { console.warn("bad message", err); } };
+    ws.onclose = () => {
+      setState("error"); showSub("elysia", "Core offline. Reconnecting…");
+      setTimeout(connect, Math.min(10000, 500 * 2 ** retry++));
+    };
+  }
+  $("#ask").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("#askInput").value.trim();
+    if (text) { send("text_input", { text }); $("#askInput").value = ""; }
+  });
+
+  // URL options for screenshots/tests: ?mode=compact&state=thinking&noboot · live: ?ws=<port>&token=<t>
+  const q = Q;
   setMode(q.get("mode") === "compact" ? "compact" : "hud");
   if (q.has("noboot")) { body.classList.remove("booting"); setState(q.get("state") || "idle"); }
-  else boot();
-  if (q.has("demo")) setTimeout(demo, BOOT_MS + 300);
+  else if (!LIVE) boot();
+  if (q.has("demo") && !LIVE) setTimeout(demo, BOOT_MS + 300);
+  if (LIVE) { body.classList.add("live"); $("#dev").classList.add("hidden"); connect(); }
 })();
 </script>
 </body>

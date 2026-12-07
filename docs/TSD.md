@@ -3,7 +3,7 @@
 ## Overview
 ELYSIA runs as two small programs on a Windows PC. The **core**, written in Python, handles the microphone, wake word, speech services, conversation and actions. The **signet UI**, a Tauri window, draws the animated emblem, subtitles and task list. The thinking is done by **Claude Code**, running in the background on the owner's Claude Pro subscription. Claude can only act through a short list of safe tools that ELYSIA provides: open or close an app, control media, open a link, or remember something. Fish Audio turns her replies into speech.
 
-Status: design only. The signet prototype exists; no core code yet.
+Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, UI bridge, Claude Code session, tools MCP server, text turns, signet prototype wired to the core. Not built yet: voice (wake word, speech-to-text, Fish Audio), Tauri shell.
 
 ## Scope and non-goals
 - **In scope:** everything in [PRD §Scope](PRD.md#scope), phase 1.
@@ -21,11 +21,12 @@ Status: design only. The signet prototype exists; no core code yet.
 | Core · audio | Mic capture (16 kHz mono), playback, output level for the signet | `sounddevice` | `core/elysia/audio/` (planned) |
 | Core · wake | Wake word "Elysia"/"Ely"; global hotkey `Win+Alt+E` (fallback `Ctrl+Shift+Alt+E`) | openWakeWord (ONNX), Win32 `RegisterHotKey` | `core/elysia/wake/` (planned) |
 | Core · speech | End-of-speech detection; speech-to-text; streaming text-to-speech | Silero VAD or WebRTC VAD; Fish Audio ASR/TTS; Edge-TTS fallback | `core/elysia/speech/` (planned) |
-| Core · orchestrator | State machine (boot → idle → listening → thinking → speaking → idle/error), fast-path intents, sentence chunking | Python `asyncio` | `core/elysia/orchestrator/` (planned) |
-| Core · brain | Starts and supervises the Claude Code process; parses the stream-json events | `asyncio.subprocess` | `core/elysia/brain/` (planned) |
-| Core · UI bridge | WebSocket server on 127.0.0.1 with a per-launch token | `websockets` | `core/elysia/ui_bridge/` (planned) |
-| Tools MCP server | Allowlisted tools (see [ADR 0007](adr/0007-allowlisted-actions-only.md)) | Python MCP SDK, stdio | `core/elysia/tools_mcp/` (planned) |
-| Memory | Conversations, turns, memories, tasks | SQLite + FTS5, WAL | `%LOCALAPPDATA%\ELYSIA\elysia.db` |
+| Core · orchestrator | Turn loop: fast-path intents, Claude turns, signet state/subtitles/tasks, sentence chunking for speech | Python `asyncio` | `core/elysia/orchestrator/`, `core/elysia/speech/chunker.py` |
+| Core · brain | Starts and supervises the Claude Code process; parses the stream-json events | `asyncio.subprocess` | `core/elysia/brain/` |
+| Core · UI bridge | WebSocket server on 127.0.0.1 with a per-launch token | `websockets` | `core/elysia/ui_bridge/` |
+| Tools MCP server | Allowlisted tools (see [ADR 0007](adr/0007-allowlisted-actions-only.md)) | Python MCP SDK 2.x (`MCPServer`), stdio | `core/elysia/tools_mcp/`, actions in `core/elysia/actions/` |
+| Settings | `settings.yaml`, `apps.yaml` in the data folder; defaults copied on first run | PyYAML | `core/elysia/config.py`, `core/elysia/defaults/` |
+| Memory | Conversations, turns, memories, tasks | SQLite + FTS5, WAL; one shared connection guarded by a lock (the MCP SDK runs tools on worker threads) | `core/elysia/memory/store.py` → `%LOCALAPPDATA%\ELYSIA\elysia.db` |
 
 ## Data model
 See [`architecture/erd.puml`](architecture/erd.puml). Memories are soft-deleted (`forgotten_at`), so "forget" is auditable and excluded from recall. Times are ISO-8601 in UTC.
@@ -73,7 +74,7 @@ Added to Claude Code with `--append-system-prompt`:
 ## Non-functional requirements
 | Property | Target | How we know |
 |---|---|---|
-| RAM, idle, all ELYSIA processes | < 1 GB hard; ~300 MB target | `OPEN QUESTION: measure with Get-Process elysia*,claude* \| Measure-Object WorkingSet64 -Sum` |
+| RAM, idle, all ELYSIA processes | < 1 GB hard; ~300 MB target. **Measured so far:** Claude Code peak 275 MiB (CLI 2.1, Linux, haiku, 4 turns), read from the `process_peak_rss_mib` field of each turn result and logged. Core and UI not yet measured on Windows. | `Get-Process python*,claude*,msedgewebview2 \| Measure-Object WorkingSet64 -Sum` |
 | Speech end → first sound (chat) | `OPEN QUESTION: ≤ 1.5 s` | Turn log timestamps (`t_speech_end`, `t_first_audio`) |
 | Speech end → app opened (fast path) | `OPEN QUESTION: ≤ 1.0 s` | Turn log |
 | Wake false accepts | `OPEN QUESTION` | Count `wake` events with no follow-up speech |
@@ -81,6 +82,8 @@ Added to Claude Code with `--append-system-prompt`:
 | Availability | Best effort (personal tool); degrade gracefully, never crash silently | [failure-modes.md](failure-modes.md) |
 
 ## Security
+Claude Code runs with `--permission-mode dontAsk` (any tool not allowlisted is denied without asking) and `--allowedTools mcp__elysia WebSearch WebFetch TodoWrite ToolSearch`. TodoWrite feeds the task list; ToolSearch only loads tool definitions. Neither touches the PC. Verified against the real CLI: requests to delete files or run commands were refused with no tool available, and only ELYSIA's tools were called.
+
 - **No destructive tools:** [ADR 0007](adr/0007-allowlisted-actions-only.md). This is the main defence against prompt injection from web pages.
 - **Secrets:** the Fish Audio key lives in Windows Credential Manager (via `keyring`), never in files or logs. Claude Code manages its own sign-in.
 - **Audio privacy:** no audio leaves the PC before the wake word or hotkey. A mic-mute toggle is shown on the signet (R-16).
@@ -89,10 +92,9 @@ Added to Claude Code with `--append-system-prompt`:
 - **Added MCP servers:** each is reviewed against ADR 0007 before being added to the MCP config.
 
 ## Observability
-None exists yet. Planned:
-- Structured JSON log at `%LOCALAPPDATA%\ELYSIA\logs\elysia-YYYY-MM-DD.jsonl`, one line per event, including a turn ID and per-stage timings.
-- `turn.latency_ms` stored in SQLite for trend checks.
-- Health shown on the signet: an error state plus a one-line reason.
+- **Exists:** JSON-lines logs at `%LOCALAPPDATA%\ELYSIA\logs\elysia-YYYY-MM-DD.jsonl` (core) and `elysia-tools-YYYY-MM-DD.jsonl` (tools server, one line per tool call). A `turn` event per turn records the path (fast or brain), latency and length. `turn.latency_ms` is stored in SQLite. Each Claude turn logs its duration and Claude's peak RSS.
+- **Exists:** usage warnings from Claude Code's `rate_limit_event` (5-hour utilisation) are logged.
+- **Planned:** health shown on the signet (error state plus reason) for voice failures; per-stage timings once voice exists.
 
 ## Deployment and environments
 One environment: the owner's PC. Planned install: Python package (`uv`/`pip`) for the core plus a Tauri installer for the UI, started at Windows sign-in. Requires Claude Code installed and signed in. `OPEN QUESTION: packaging — single installer vs. two steps`.
