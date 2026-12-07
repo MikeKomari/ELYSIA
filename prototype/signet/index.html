@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELYSIA · Signet prototype</title>
+<!--
+  ELYSIA signet prototype.
+  - Zero dependencies: SVG + CSS 3D transforms + ~300 lines of JS (see ADR 0006).
+  - The signet is loaded from assets/signet-shape.js (your emblem, traced by tools/trace_signet.py,
+    git-ignored). If that file is missing, a built-in placeholder design is drawn instead.
+  - Two display modes: compact (floating orb) and HUD (full-screen overlay).
+  - States: boot -> idle (infinite loop) -> listening -> thinking -> speaking -> error.
+  Keyboard: 1 idle · 2 listening · 3 thinking · 4 speaking · 5 error · B replay boot
+            F toggle compact/HUD · S run demo conversation · D toggle this dev panel
+-->
+<style>
+  :root {
+    --bg: #0b0716;
+    --lav: #b79cff;
+    --lav-hi: #d9caff;
+    --lav-lo: #7d5ad8;
+    --pink: #f4a6d7;
+    --ice: #8fe3ff;
+    --text: #efe9ff;
+    --muted: #9a8fb8;
+    --danger: #ff6b8b;
+    --level: 0;            /* 0..1 voice level, driven by JS while speaking */
+    --size: min(52vmin, 560px);
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
+
+  /* ---------- faux desktop for compact mode (the real app uses a transparent window) ---------- */
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(1200px 700px at 20% 10%, #2a1d4a 0%, transparent 60%),
+      radial-gradient(900px 600px at 90% 90%, #3a1d3d 0%, transparent 60%),
+      linear-gradient(160deg, #150f26, #0b0716);
+    transition: opacity .6s;
+  }
+  body.hud::before { opacity: .0; }
+
+  /* ---------- HUD backdrop ---------- */
+  #hud {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .7s ease;
+    background:
+      radial-gradient(circle at 50% 43%, rgba(183,156,255,.16) 0%, rgba(11,7,22,.0) 38%),
+      radial-gradient(circle at 50% 43%, rgba(11,7,22,.55) 0%, rgba(8,5,16,.92) 75%);
+  }
+  body.hud #hud { opacity: 1; }
+  #hud::after { /* faint scanlines */
+    content: ""; position: absolute; inset: 0;
+    background: repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 3px);
+  }
+  #hudRings { position: absolute; left: 50%; top: 43%; width: calc(var(--size) * 1.5); height: calc(var(--size) * 1.5);
+    transform: translate(-50%, -50%); overflow: visible; }
+  .corner { position: absolute; width: 56px; height: 56px; border: 2px solid rgba(183,156,255,.55); }
+  .corner.tl { left: 24px; top: 24px; border-right: 0; border-bottom: 0; }
+  .corner.tr { right: 24px; top: 24px; border-left: 0; border-bottom: 0; }
+  .corner.bl { left: 24px; bottom: 24px; border-right: 0; border-top: 0; }
+  .corner.br { right: 24px; bottom: 24px; border-left: 0; border-top: 0; }
+
+  .hud-spin   { transform-origin: 0 0; animation: spin 80s linear infinite; }
+  .hud-spin-r { transform-origin: 0 0; animation: spin 55s linear infinite reverse; }
+  .hud-spin-f { transform-origin: 0 0; animation: spin 24s linear infinite; }
+  body[data-state="thinking"] .hud-spin-f { animation-duration: 4s; }
+  body[data-state="listening"] .hud-spin-f { animation-duration: 10s; }
+
+  /* ---------- status bar ---------- */
+  #status {
+    position: fixed; left: 96px; right: 96px; top: 34px; display: flex; justify-content: space-between;
+    font: 600 12px/1 "Cascadia Mono", Consolas, ui-monospace, monospace; letter-spacing: .22em; color: var(--muted);
+    opacity: 0; transition: opacity .6s; pointer-events: none;
+  }
+  body.hud #status { opacity: 1; }
+  #status b { color: var(--lav-hi); font-weight: 600; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--lav); margin-right: 10px;
+    box-shadow: 0 0 10px var(--lav); vertical-align: -1px; animation: blink 2.4s ease-in-out infinite; }
+  body[data-state="error"] .dot { background: var(--danger); box-shadow: 0 0 10px var(--danger); }
+
+  /* ---------- signet stage ---------- */
+  #stage {
+    position: fixed; width: var(--size); height: var(--size); perspective: calc(var(--size) * 2.2);
+    left: 50%; top: 43%; transform: translate(-50%, -50%);
+    transition: left .8s cubic-bezier(.6,0,.2,1), top .8s cubic-bezier(.6,0,.2,1), width .8s cubic-bezier(.6,0,.2,1), height .8s cubic-bezier(.6,0,.2,1);
+    cursor: pointer;
+  }
+  body.compact { --size: 168px; }
+  body.compact #stage { left: calc(100% - 128px); top: calc(100% - 128px); }
+
+  #sway { position: absolute; inset: 0; transform-style: preserve-3d; animation: sway 9s ease-in-out infinite; }
+  #pulse { position: absolute; inset: 0; transform-style: preserve-3d;
+    transform: scale(calc(1 + var(--level) * .07)); transition: transform .08s linear; }
+  #flip { position: absolute; inset: 0; transform-style: preserve-3d; }
+  .layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible;
+    transform: translateZ(calc(var(--size) * -0.007 * var(--i))); }
+  .layer.depth .face-lo, .layer.depth .face-hi, .layer.depth .petal, .layer.depth .band, .layer.depth .stud, .layer.depth .gem
+    { fill: #2c1a5a; stroke: none; }
+  .layer.depth .petal-cut { fill: #2c1a5a; }
+  .layer.depth .ticks, .layer.depth .orbit, .layer.depth .fx { display: none; }
+  .layer.glow { filter: blur(calc(var(--size) * .03)); opacity: calc(.35 + var(--level) * .6);
+    transform: translateZ(1px) scale(1.03); animation: breathe 4.5s ease-in-out infinite; }
+  .layer.glow .ticks, .layer.glow .orbit, .layer.glow .petal-cut { display: none; }
+
+  /* glyph parts */
+  .face-hi { fill: url(#gHi); }
+  .face-lo { fill: url(#gLo); }
+  .band { fill: url(#gBand); }
+  .stud { fill: var(--pink); }
+  .gem { fill: #fff; }
+  .petal { fill: url(#gPetal); }
+  .petal-cut { fill: #3b2373; }
+  .ticks line { stroke: var(--lav-hi); stroke-width: 1.2; opacity: .75; }
+  .orbit { fill: none; stroke: var(--lav); stroke-width: 1; stroke-dasharray: 2 7; opacity: .7; }
+  .fx circle { fill: none; stroke: var(--ice); stroke-width: 2; opacity: 0; }
+
+  .ring-outer { transform-origin: 0 0; animation: spin 60s linear infinite; }
+  .ring-ticks { transform-origin: 0 0; animation: spin 40s linear infinite reverse; }
+  .orbit      { transform-origin: 0 0; animation: spin 90s linear infinite; }
+  .star       { transform-origin: 0 0; animation: starPulse 4.5s ease-in-out infinite; }
+  .star-minor { transform-origin: 0 0; animation: spin 120s linear infinite reverse; }
+  .lotus      { transform-origin: 0 0; animation: lotusBreath 4.5s ease-in-out infinite; }
+
+  /* ---------- emblem mode: the owner's signet, traced into 4 groups ---------- */
+  .e-outer path { fill: url(#gBand); }
+  .e-inner path { fill: url(#gLo); }
+  .e-body  path { fill: url(#gHi); }
+  .e-core  path { fill: url(#gPetal); }
+  .layer.depth .e-outer path, .layer.depth .e-inner path, .layer.depth .e-body path, .layer.depth .e-core path { fill: #2c1a5a; }
+  .e-outer { transform-origin: 0 0; animation: rock 12s ease-in-out infinite; }
+  .e-inner { transform-origin: 0 0; animation: rock 9s ease-in-out infinite reverse; }
+  .e-body  { transform-origin: 0 0; animation: starPulse 4.5s ease-in-out infinite; }
+  .e-core  { transform-origin: 0 0; transform: scale(calc(1 + var(--level) * .3)); transition: transform .08s linear; }
+  body[data-state="listening"] .e-outer { animation-duration: 4s; }
+  body[data-state="listening"] .e-inner { animation-duration: 3s; }
+  body[data-state="thinking"]  .e-outer { animation: spin 5s linear infinite; }
+  body[data-state="thinking"]  .e-inner { animation: spin 3s linear infinite reverse; }
+  body[data-state="error"] .e-outer, body[data-state="error"] .e-inner { animation-play-state: paused; }
+  /* emblem boot (1.8 s): outlines draw themselves (0-1.0 s), then the signet fills in (0.95-1.4 s),
+     lines fade (1.25-1.6 s), glow flash at ~1.3 s, idle loop from 1.8 s */
+  .e-lines { display: none; }
+  .e-lines path { fill: none; stroke: #e9dcff; stroke-width: 5; stroke-linejoin: round;
+    stroke-dasharray: 1; stroke-dashoffset: 1; }
+  body.emblem.booting .layer.face .e-lines { display: inline; animation: linesOut .35s ease-in 1.25s forwards;
+    filter: drop-shadow(0 0 10px #b79cff); }
+  body.emblem.booting .e-lines path { animation: lineDraw .75s cubic-bezier(.5,0,.3,1) var(--ld) forwards; }
+  body.emblem.booting .e-outer, body.emblem.booting .e-inner,
+  body.emblem.booting .e-body, body.emblem.booting .e-core { animation: fillIn .45s ease-out .95s both; }
+  body.emblem.booting .layer.depth { animation: fillIn .4s ease-out 1.05s both; }
+  body.emblem.booting #flip { animation: settle 1.8s cubic-bezier(.2,.7,.2,1) both; }
+
+  /* ---------- states ---------- */
+  body[data-state="listening"] .ring-outer { animation-duration: 14s; }
+  body[data-state="listening"] .ring-ticks { animation-duration: 9s; }
+  body[data-state="listening"] .fx circle { animation: ripple 1.6s ease-out infinite; }
+  body[data-state="listening"] .fx circle:nth-child(2) { animation-delay: .53s; }
+  body[data-state="listening"] .fx circle:nth-child(3) { animation-delay: 1.06s; }
+  body[data-state="listening"] .stud { fill: var(--ice); }
+
+  body[data-state="thinking"] .ring-ticks { animation-duration: 2.2s; }
+  body[data-state="thinking"] .ring-outer { animation-duration: 6s; }
+  body[data-state="thinking"] .star-minor { animation-duration: 5s; }
+  body[data-state="thinking"] .orbit { animation-duration: 3s; opacity: 1; stroke: var(--pink); }
+  body[data-state="thinking"] #sway { animation-duration: 4s; }
+
+  body[data-state="speaking"] .ring-outer { animation-duration: 30s; }
+  body[data-state="speaking"] .stud { fill: #fff; }
+
+  body[data-state="error"] #flip { filter: grayscale(.85) brightness(.75); }
+  body[data-state="error"] .stud { fill: var(--danger); }
+  body[data-state="error"] #sway { animation: none; }
+  body[data-state="error"] .ring-outer, body[data-state="error"] .ring-ticks { animation-play-state: paused; }
+
+  /* ---------- boot sequence (1.8 s, see BOOT_MS) ---------- */
+  body.booting #flip { animation: flipIn .95s cubic-bezier(.2,.8,.2,1) .05s both; }
+  body.booting .ring-outer { animation: ringIn .8s cubic-bezier(.2,.8,.2,1) both, spin 60s linear .8s infinite; }
+  body.booting .ring-ticks circle { stroke-dasharray: 820; animation: draw .8s ease-out .1s both; }
+  body.booting .ring-ticks line { animation: fadeIn .3s ease-out .6s both; }
+  body.booting .star-major { animation: starIn .7s cubic-bezier(.2,1.4,.4,1) .3s both; transform-origin: 0 0; }
+  body.booting .star-minor { animation: starIn .7s cubic-bezier(.2,1.4,.4,1) .4s both; }
+  body.booting .petal-grp { animation: bloom .5s cubic-bezier(.2,1.5,.4,1) both; animation-delay: calc(.8s + var(--d) * 70ms); }
+  body.booting .gem { animation: fadeIn .25s ease-out 1.15s both; }
+  body.booting .layer.glow { animation: flash 1.8s ease-out both; }
+  body.booting #bootText { opacity: 1; }
+
+  #bootText { position: fixed; left: 50%; bottom: 5vh; transform: translateX(-50%);
+    font: 600 12px/1.6 "Cascadia Mono", Consolas, monospace; letter-spacing: .4em; color: var(--lav-hi);
+    text-align: center; opacity: 0; transition: opacity .5s; pointer-events: none; white-space: nowrap; }
+  #bootText .bar { width: 220px; height: 2px; margin: 10px auto 0; background: rgba(183,156,255,.2); overflow: hidden; }
+  #bootText .bar i { display: block; height: 100%; width: 100%; background: var(--lav); transform-origin: left;
+    animation: load 1.7s cubic-bezier(.4,0,.2,1) both; }
+  body.compact #bootText { display: none; }
+
+  /* ---------- subtitles ---------- */
+  #subs {
+    position: fixed; left: 50%; bottom: 5vh; transform: translateX(-50%); width: min(980px, 70vw);
+    text-align: center; pointer-events: none; transition: all .6s cubic-bezier(.6,0,.2,1);
+  }
+  #subs .who { font: 600 11px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: .35em; color: var(--muted); margin-bottom: 12px; min-height: 11px; }
+  #subs .line { font-size: clamp(18px, 2.2vw, 28px); line-height: 1.45; font-weight: 400; min-height: 1.45em;
+    text-shadow: 0 0 24px rgba(183,156,255,.45); }
+  #subs .line span { opacity: 0; display: inline-block; transform: translateY(6px); transition: opacity .25s, transform .25s; }
+  #subs .line span.on { opacity: 1; transform: none; }
+  #subs .line.user { color: var(--muted); font-style: italic; }
+  body.compact #subs { left: auto; right: 220px; bottom: 74px; transform: none; width: 360px; text-align: right; }
+  body.compact #subs .line { font-size: 15px; background: rgba(20,13,38,.82); border: 1px solid rgba(183,156,255,.35);
+    border-radius: 14px 14px 4px 14px; padding: 10px 14px; text-shadow: none; display: inline-block; text-align: left; }
+  body.compact #subs .line:empty { display: none; }
+  body.compact #subs .who { display: none; }
+
+  /* ---------- task list ---------- */
+  #tasks {
+    position: fixed; left: 56px; top: 50%; transform: translateY(-50%); width: 300px;
+    opacity: 0; transition: opacity .6s; pointer-events: none;
+  }
+  body.hud #tasks { opacity: 1; }
+  #tasks h3 { margin: 0 0 14px; font: 600 11px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: .35em; color: var(--muted);
+    border-bottom: 1px solid rgba(183,156,255,.25); padding-bottom: 10px; }
+  #tasks ol { list-style: none; margin: 0; padding: 0; }
+  #tasks li { display: flex; gap: 12px; align-items: flex-start; padding: 9px 0; font-size: 14px; color: var(--text);
+    animation: slideIn .4s ease-out both; }
+  #tasks li .ic { flex: 0 0 14px; height: 14px; margin-top: 3px; border-radius: 50%; border: 1.5px solid var(--muted); position: relative; }
+  #tasks li.running .ic { border-color: var(--lav); border-right-color: transparent; animation: spin .9s linear infinite; }
+  #tasks li.done .ic { border-color: var(--lav); background: var(--lav); }
+  #tasks li.done .ic::after { content: ""; position: absolute; left: 3.5px; top: 1px; width: 3px; height: 6px;
+    border: solid var(--bg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  #tasks li.done span { color: var(--muted); }
+  #tasks li.blocked .ic { border-color: var(--danger); }
+  #tasks .empty { color: var(--muted); font-size: 13px; font-style: italic; }
+  #taskBadge { position: fixed; right: 40px; bottom: 196px; font: 600 11px/1 "Cascadia Mono", Consolas, monospace;
+    letter-spacing: .15em; color: var(--lav-hi); background: rgba(20,13,38,.85); border: 1px solid rgba(183,156,255,.35);
+    border-radius: 999px; padding: 6px 10px; display: none; }
+  body.compact #taskBadge.show { display: block; }
+
+  /* ---------- dev panel (prototype only) ---------- */
+  #dev { position: fixed; right: 16px; top: 72px; display: flex; flex-direction: column; gap: 6px; z-index: 10;
+    background: rgba(20,13,38,.85); border: 1px solid rgba(183,156,255,.3); border-radius: 10px; padding: 10px; }
+  body.compact #dev { top: 16px; }
+  #dev.hidden { display: none; }
+  #dev .row { display: flex; gap: 6px; flex-wrap: wrap; max-width: 260px; }
+  #dev button { font: 500 12px/1 "Segoe UI", system-ui, sans-serif; color: var(--text); background: #24173f;
+    border: 1px solid rgba(183,156,255,.35); border-radius: 6px; padding: 7px 9px; cursor: pointer; }
+  #dev button:hover { background: #33225a; }
+  #dev button:focus-visible { outline: 2px solid var(--ice); outline-offset: 1px; }
+  #dev button[aria-pressed="true"] { background: var(--lav-lo); border-color: var(--lav-hi); }
+  #dev small { color: var(--muted); font-size: 11px; }
+
+  /* ---------- keyframes ---------- */
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes sway {
+    0%, 100% { transform: rotateX(8deg) rotateY(-12deg); }
+    50%      { transform: rotateX(-6deg) rotateY(12deg); }
+  }
+  @keyframes breathe { 0%, 100% { opacity: calc(.28 + var(--level) * .6); } 50% { opacity: calc(.55 + var(--level) * .45); } }
+  @keyframes starPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025); } }
+  @keyframes lotusBreath { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-3px) scale(1.03); } }
+  @keyframes ripple { 0% { r: 60; opacity: .9; stroke-width: 3; } 100% { r: 200; opacity: 0; stroke-width: .5; } }
+  @keyframes lineDraw { to { stroke-dashoffset: 0; } }
+  @keyframes linesOut { to { opacity: 0; } }
+  @keyframes fillIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes settle { 0% { transform: rotateX(28deg) rotateY(-24deg) scale(.9); } 100% { transform: none; } }
+  @keyframes rock { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  @keyframes flipIn { 0% { transform: rotateY(-540deg) rotateX(40deg) scale(.15); opacity: 0; }
+                      30% { opacity: 1; } 100% { transform: none; opacity: 1; } }
+  @keyframes ringIn { 0% { transform: rotate(-200deg) scale(.6); opacity: 0; } 100% { transform: rotate(0) scale(1); opacity: 1; } }
+  @keyframes draw { from { stroke-dashoffset: 820; } to { stroke-dashoffset: 0; } }
+  @keyframes starIn { 0% { transform: scale(0) rotate(-90deg); } 100% { transform: scale(1) rotate(0); } }
+  @keyframes bloom { 0% { transform: scale(0); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes flash { 0%, 60% { opacity: 0; } 72% { opacity: 1; } 100% { opacity: .4; } }
+  @keyframes load { 0% { transform: scaleX(0); } 100% { transform: scaleX(1); } }
+  @keyframes slideIn { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+    #pulse { transition: none; }
+  }
+</style>
+</head>
+<body class="hud booting" data-state="boot">
+
+<div id="hud" aria-hidden="true">
+  <svg id="hudRings" viewBox="-500 -500 1000 1000"></svg>
+  <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+</div>
+
+<div id="status" aria-hidden="true">
+  <span><i class="dot"></i><b>ELYSIA</b> &nbsp;·&nbsp; <span id="stateLabel">BOOT</span></span>
+  <span id="clock">--:--:--</span>
+</div>
+
+<div id="stage" role="button" tabindex="0" aria-label="ELYSIA signet. Click to talk."
+     title="Click to talk · double-click to switch mode">
+  <div id="sway"><div id="pulse"><div id="flip"></div></div></div>
+</div>
+
+<div id="bootText" aria-hidden="true">
+  EMBEDDED LIGHTWEIGHT YET SOPHISTICATED INTELLIGENT ASSISTANT
+  <div class="bar"><i></i></div>
+</div>
+
+<section id="tasks" aria-label="Task list">
+  <h3>TASKS</h3>
+  <ol id="taskList"><li class="empty">No active tasks.</li></ol>
+</section>
+<div id="taskBadge"></div>
+
+<div id="subs" aria-live="polite">
+  <div class="who" id="who"></div>
+  <div class="line" id="line"></div>
+</div>
+
+<div id="dev" aria-label="Prototype controls">
+  <div class="row">
+    <button data-st="idle">1 Idle</button><button data-st="listening">2 Listen</button>
+    <button data-st="thinking">3 Think</button><button data-st="speaking">4 Speak</button>
+    <button data-st="error">5 Error</button>
+  </div>
+  <div class="row">
+    <button id="bBoot">B Replay boot</button><button id="bMode">F Compact / HUD</button>
+    <button id="bDemo">S Run demo</button>
+  </div>
+  <small>D hides this panel · prototype only</small>
+</div>
+
+<!-- shared gradients (referenced by every layer) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gHi" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#efe6ff"/><stop offset="1" stop-color="#b79cff"/></linearGradient>
+    <linearGradient id="gLo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9a78f0"/><stop offset="1" stop-color="#5c3cb8"/></linearGradient>
+    <linearGradient id="gBand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cbb6ff"/><stop offset=".5" stop-color="#8e6be8"/><stop offset="1" stop-color="#cbb6ff"/></linearGradient>
+    <linearGradient id="gPetal" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#f4a6d7"/><stop offset=".55" stop-color="#f3ecff"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
+  </defs>
+</svg>
+
+<!-- Local only, git-ignored. Create it with: python tools/trace_signet.py <your-emblem.jpg> prototype/signet/assets/signet-shape.js
+     Without it, the page falls back to the built-in placeholder design. -->
+<script src="assets/signet-shape.js"></script>
+<script>
+(() => {
+  "use strict";
+  const BOOT_MS = 1800;            // boot animation length (requirement: under 2 s)
+  const SHAPE = window.SIGNET_SHAPE || null;
+  const NS = "http://www.w3.org/2000/svg";
+  const $ = (s) => document.querySelector(s);
+  const rad = (d) => d * Math.PI / 180;
+  const pt = (r, a) => `${(r * Math.cos(rad(a))).toFixed(2)},${(r * Math.sin(rad(a))).toFixed(2)}`;
+
+  /* ---------------- glyph geometry (original design) ---------------- */
+  function star(points, rOut, rIn, offset) {
+    // each point is two facets (light + dark) so the star reads as cut crystal
+    let s = "";
+    const step = 360 / points;
+    for (let k = 0; k < points; k++) {
+      const a = offset + k * step;
+      const tip = pt(rOut, a), L = pt(rIn, a - step / 2), R = pt(rIn, a + step / 2);
+      s += `<path class="face-hi" d="M0,0 L${L} L${tip} Z"/><path class="face-lo" d="M0,0 L${tip} L${R} Z"/>`;
+    }
+    return s;
+  }
+  function arcBand(r1, r2, a0, a1) {
+    const large = (a1 - a0) > 180 ? 1 : 0;
+    return `M${pt(r2, a0)} A${r2},${r2} 0 ${large} 1 ${pt(r2, a1)} L${pt(r1, a1)} A${r1},${r1} 0 ${large} 0 ${pt(r1, a0)} Z`;
+  }
+  function diamond(cx, cy, w, h) { return `M${cx},${cy - h} L${cx + w},${cy} L${cx},${cy + h} L${cx - w},${cy} Z`; }
+
+  function emblemGlyph(sh) {
+    const k = sh.radius / 200;      // scale the 400-unit decorations to the emblem
+    const g = (cls, d) => d ? `<g class="${cls}"><path fill-rule="evenodd" d="${d}"/></g>` : "";
+    // outline copies for the boot "lines" phase: one <path> per sub-shape so they all draw at once
+    const delays = { outer: 0, inner: .1, body: .2, core: .5 };
+    const lines = Object.keys(delays).map(n => (sh.groups[n] || "").split(/(?=M)/).filter(Boolean)
+      .map(d => `<path pathLength="1" style="--ld:${delays[n]}s" d="${d}"/>`).join("")).join("");
+    return `
+      <g transform="scale(${k})"><circle class="orbit" r="196"/></g>
+      ${g("e-outer", sh.groups.outer)}${g("e-inner", sh.groups.inner)}
+      ${g("e-body", sh.groups.body)}${g("e-core", sh.groups.core)}
+      <g class="e-lines">${lines}</g>
+      <g class="fx" transform="scale(${k})"><circle r="60"/><circle r="60"/><circle r="60"/></g>`;
+  }
+
+  function glyph() {
+    let ring = "";
+    for (let k = 0; k < 3; k++) {                 // three arcs with gaps, a stud in each gap
+      const a0 = -90 + k * 120 + 9, a1 = a0 + 102;
+      ring += `<path class="band" d="${arcBand(146, 158, a0, a1)}"/>`;
+      const g = a1 + 9; const [x, y] = pt(152, g).split(",").map(Number);
+      ring += `<path class="stud" d="${diamond(x, y, 7, 7)}" transform="rotate(${g} ${x} ${y})"/>`;
+      for (let j = 1; j < 6; j++) {               // small outward spikes along each arc
+        const a = a0 + j * 17;
+        ring += `<path class="band" d="M${pt(158, a - 2.2)} L${pt(169, a)} L${pt(158, a + 2.2)} Z"/>`;
+      }
+    }
+    let ticks = `<circle r="128" fill="none" stroke="#b79cff" stroke-width="1" opacity=".8"/>`;
+    for (let k = 0; k < 72; k++) {
+      const a = k * 5, long = k % 6 === 0;
+      ticks += `<line x1="${pt(128, a).split(",")[0]}" y1="${pt(128, a).split(",")[1]}" x2="${pt(long ? 116 : 122, a).split(",")[0]}" y2="${pt(long ? 116 : 122, a).split(",")[1]}"/>`;
+    }
+    const petal = (rot, s, d) =>
+      // outer <g> holds the static placement (SVG attribute); inner <g> is animated by CSS,
+      // because a CSS transform on an element replaces its SVG transform attribute.
+      `<g transform="rotate(${rot} 0 30) translate(0 30) scale(${s}) translate(0 -30)">` +
+      `<g class="petal-grp" style="--d:${d};transform-origin:0px 32px">` +
+      `<path class="petal" d="M0,32 C-24,10 -19,-28 0,-62 C19,-28 24,10 0,32 Z"/>` +
+      `<path class="petal-cut" d="M0,18 C-9,6 -7,-16 0,-38 C7,-16 9,6 0,18 Z"/></g></g>`;
+    const lotus = petal(-84, .62, 0) + petal(84, .62, 0) + petal(-44, .82, 1) + petal(44, .82, 1) + petal(0, 1, 2) +
+      `<path class="gem" d="${diamond(0, -76, 6, 10)}"/>`;
+    return `
+      <circle class="orbit" r="182"/>
+      <g class="ring-outer">${ring}</g>
+      <g class="ring-ticks ticks">${ticks}</g>
+      <g class="star">
+        <g class="star-minor">${star(4, 112, 24, 45)}</g>
+        <g class="star-major">${star(4, 192, 30, -90)}</g>
+      </g>
+      <g class="lotus">${lotus}</g>
+      <g class="fx"><circle r="60"/><circle r="60"/><circle r="60"/></g>`;
+  }
+
+  // Build the extruded signet: 5 depth layers + face + glow, stacked along Z.
+  const flip = $("#flip"), G = SHAPE ? emblemGlyph(SHAPE) : glyph();
+  if (SHAPE) document.body.classList.add("emblem");
+  const layers = [["depth", 5], ["depth", 4], ["depth", 3], ["depth", 2], ["depth", 1], ["face", 0], ["glow", 0]];
+  for (const [kind, i] of layers) {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", SHAPE ? (() => { const R = SHAPE.radius * 1.04; return `${-R} ${-R} ${2 * R} ${2 * R}`; })() : "-200 -200 400 400");
+    svg.setAttribute("class", `layer ${kind}`);
+    svg.style.setProperty("--i", i);
+    svg.innerHTML = G;
+    flip.appendChild(svg);
+  }
+
+  /* ---------------- HUD rings ---------------- */
+  (function buildHud() {
+    const h = $("#hudRings");
+    let s = `<g class="hud-spin"><circle r="470" fill="none" stroke="#b79cff" stroke-opacity=".18" stroke-width="1"/>`;
+    for (let k = 0; k < 180; k++) {
+      const a = k * 2, len = k % 15 === 0 ? 18 : (k % 5 === 0 ? 10 : 5);
+      const [x1, y1] = pt(470, a).split(","), [x2, y2] = pt(470 - len, a).split(",");
+      s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#b79cff" stroke-opacity="${k % 15 === 0 ? .7 : .3}" stroke-width="1.2"/>`;
+    }
+    for (let k = 0; k < 12; k++) {
+      const [x, y] = pt(438, k * 30).split(",");
+      s += `<text x="${x}" y="${y}" fill="#9a8fb8" font-size="11" font-family="Consolas,monospace" text-anchor="middle" dominant-baseline="middle"
+            transform="rotate(${k * 30 + 90} ${x} ${y})">${String(k * 30).padStart(3, "0")}</text>`;
+    }
+    s += `</g><g class="hud-spin-r">`;
+    const segs = [[0, 40], [52, 95], [110, 128], [150, 215], [232, 250], [262, 330]];
+    for (const [a0, a1] of segs) s += `<path d="${arcBand(398, 404, a0, a1)}" fill="#b79cff" fill-opacity=".45"/>`;
+    s += `</g><g class="hud-spin-f">`;
+    for (const [a0, a1] of [[10, 70], [130, 190], [250, 310]]) s += `<path d="${arcBand(372, 376, a0, a1)}" fill="#f4a6d7" fill-opacity=".55"/>`;
+    s += `</g><g class="hud-spin-r"><circle r="350" fill="none" stroke="#b79cff" stroke-opacity=".22" stroke-dasharray="1 9" stroke-width="3"/></g>`;
+    s += `<defs><path id="txtPath" d="M-332,0 A332,332 0 1 1 332,0 A332,332 0 1 1 -332,0"/></defs>
+      <g class="hud-spin"><text fill="#9a8fb8" font-size="12" letter-spacing="5.2" font-family="Consolas,monospace">
+      <textPath href="#txtPath">ELYSIA · EMBEDDED LIGHTWEIGHT YET SOPHISTICATED INTELLIGENT ASSISTANT · ELYSIA · EMBEDDED LIGHTWEIGHT YET SOPHISTICATED INTELLIGENT ASSISTANT ·</textPath></text></g>`;
+    h.innerHTML = s;
+  })();
+
+  /* ---------------- state machine ---------------- */
+  const body = document.body;
+  const LABELS = { boot: "BOOT", idle: "STANDING BY", listening: "LISTENING", thinking: "THINKING", speaking: "SPEAKING", error: "OFFLINE" };
+  let levelTimer = null;
+
+  function setState(st) {
+    body.dataset.state = st;
+    $("#stateLabel").textContent = LABELS[st] || st.toUpperCase();
+    document.querySelectorAll("#dev [data-st]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.st === st)));
+    clearInterval(levelTimer);
+    if (st === "speaking") {
+      // stand-in for the real TTS amplitude stream (the core sends level 0..1 at ~30 Hz)
+      let v = 0;
+      levelTimer = setInterval(() => {
+        const target = Math.random() < .15 ? 0 : Math.random();
+        v += (target - v) * .45;
+        body.style.setProperty("--level", v.toFixed(3));
+      }, 60);
+    } else {
+      body.style.setProperty("--level", st === "listening" ? .25 : 0);
+    }
+  }
+
+  function boot() {
+    body.classList.remove("booting");
+    void body.offsetWidth;                 // restart CSS animations
+    body.classList.add("booting");
+    setState("boot");
+    clearTimeout(boot.t);
+    boot.t = setTimeout(() => { body.classList.remove("booting"); setState("idle"); }, BOOT_MS);
+  }
+
+  function setMode(mode) {
+    body.classList.toggle("hud", mode === "hud");
+    body.classList.toggle("compact", mode === "compact");
+    $("#bMode").setAttribute("aria-pressed", String(mode === "compact"));
+  }
+  const toggleMode = () => setMode(body.classList.contains("hud") ? "compact" : "hud");
+
+  /* ---------------- subtitles ---------------- */
+  let subTimer = null;
+  function say(who, text, msPerWord = 230) {
+    return new Promise(res => {
+      clearInterval(subTimer);
+      const line = $("#line");
+      $("#who").textContent = who === "user" ? "YOU" : "ELYSIA";
+      line.className = "line" + (who === "user" ? " user" : "");
+      line.innerHTML = text.split(" ").map(w => `<span>${w}&nbsp;</span>`).join("");
+      const words = line.querySelectorAll("span");
+      let i = 0;
+      subTimer = setInterval(() => {
+        if (i < words.length) words[i++].classList.add("on");
+        else { clearInterval(subTimer); res(); }
+      }, msPerWord);
+    });
+  }
+  const clearSubs = () => { $("#line").innerHTML = ""; $("#who").textContent = ""; };
+
+  /* ---------------- tasks ---------------- */
+  const tasks = [];
+  function renderTasks() {
+    const ol = $("#taskList");
+    ol.innerHTML = tasks.length ? tasks.map(t => `<li class="${t.status}"><i class="ic"></i><span>${t.title}</span></li>`).join("")
+                                : `<li class="empty">No active tasks.</li>`;
+    const open = tasks.filter(t => t.status !== "done").length;
+    const badge = $("#taskBadge");
+    badge.textContent = `${open} TASK${open === 1 ? "" : "S"}`;
+    badge.classList.toggle("show", open > 0);
+  }
+  const addTask = (title) => { tasks.push({ title, status: "pending" }); renderTasks(); return tasks.length - 1; };
+  const setTask = (i, status) => { tasks[i].status = status; renderTasks(); };
+
+  /* ---------------- demo conversation ---------------- */
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  let demoRunning = false;
+  async function demo() {
+    if (demoRunning) return; demoRunning = true;
+    tasks.length = 0; renderTasks();
+    setState("listening");
+    await say("user", "Elysia, open Spotify and give me the top tech news today.", 170);
+    await wait(500);
+    setState("thinking");
+    const a = addTask("Open Spotify"), b = addTask("Search today's tech headlines"), c = addTask("Summarise top three stories");
+    await wait(300); setTask(a, "running"); await wait(700); setTask(a, "done");
+    setTask(b, "running");
+    setState("speaking");
+    await say("elysia", "Spotify is open. Give me a moment for the news.");
+    setState("thinking");
+    await wait(1600); setTask(b, "done"); setTask(c, "running"); await wait(1200); setTask(c, "done");
+    setState("speaking");
+    await say("elysia", "Three stories today. A new open-weight model tops coding benchmarks. Chip export rules tighten again. And a major browser drops third-party cookies for good. Want details on any of them?");
+    await wait(900);
+    setState("idle"); clearSubs();
+    demoRunning = false;
+  }
+
+  /* ---------------- wiring ---------------- */
+  document.querySelectorAll("#dev [data-st]").forEach(b => b.addEventListener("click", () => setState(b.dataset.st)));
+  $("#bBoot").addEventListener("click", boot);
+  $("#bMode").addEventListener("click", toggleMode);
+  $("#bDemo").addEventListener("click", demo);
+  const stage = $("#stage");
+  stage.addEventListener("click", () => { if (body.dataset.state === "idle") setState("listening"); else if (body.dataset.state === "listening") setState("idle"); });
+  stage.addEventListener("dblclick", toggleMode);
+  stage.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); stage.click(); } });
+  addEventListener("keydown", (e) => {
+    if (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
+    const map = { "1": "idle", "2": "listening", "3": "thinking", "4": "speaking", "5": "error" };
+    if (map[e.key]) setState(map[e.key]);
+    else if (e.key.toLowerCase() === "b") boot();
+    else if (e.key.toLowerCase() === "f") toggleMode();
+    else if (e.key.toLowerCase() === "s") demo();
+    else if (e.key.toLowerCase() === "d") $("#dev").classList.toggle("hidden");
+  });
+  setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], { hour12: false }); }, 1000);
+
+  // URL options for screenshots/tests: ?mode=compact&state=thinking&noboot
+  const q = new URLSearchParams(location.search);
+  setMode(q.get("mode") === "compact" ? "compact" : "hud");
+  if (q.has("noboot")) { body.classList.remove("booting"); setState(q.get("state") || "idle"); }
+  else boot();
+  if (q.has("demo")) setTimeout(demo, BOOT_MS + 300);
+})();
+</script>
+</body>
+</html>
