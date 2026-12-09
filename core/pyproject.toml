@@ -7,10 +7,21 @@ dependencies = [
   "websockets>=13",
   "PyYAML>=6",
   "mcp>=2.3,<3",
+  "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+# Voice (step 4). Without these, ELYSIA still runs with typed input.
+voice = [
+  "sounddevice>=0.5",      # microphone and speaker (PortAudio)
+  "numpy>=1.26",
+  "openwakeword>=0.6",     # wake word and Silero VAD, ONNX
+  "onnxruntime>=1.18",
+  "keyring>=25",           # Fish Audio / Groq keys in Windows Credential Manager
+  "edge-tts>=7",           # fallback voice (R-17)
+  "miniaudio>=1.61",       # decodes Edge-TTS MP3
+]
 
 [project.scripts]
 elysia = "elysia.__main__:main"
