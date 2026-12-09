@@ -1,7 +1,7 @@
 """The conversation loop: one turn = text in (spoken or typed) -> fast path or Claude -> reply out.
 
 Drives the signet (state, subtitles, tasks), records turns in memory, and hands finished sentences
-to the speaker. Phase 1a step 3: text turns only; the speaker is plugged in at step 4 (voice).
+to the speaker. Spoken input arrives through orchestrator/voice.py; typed input through the UI or terminal.
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import asyncio
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -39,13 +39,21 @@ class Signet(Protocol):
 
 
 class Speaker(Protocol):
-    async def say(self, sentence: str) -> None: ...
+    async def say(self, sentence: str) -> None: ...   # queue; returns before the sentence is spoken
+    async def finish(self) -> None: ...                # wait until everything queued is spoken
+    async def stop(self) -> None: ...                  # barge-in: drop the queue, cut the audio
 
 
 class SilentSpeaker:
-    """Until voice lands (step 4): nothing is spoken, subtitles only."""
+    """Voice off (no audio libraries or keys): subtitles only."""
 
     async def say(self, sentence: str) -> None:
+        return None
+
+    async def finish(self) -> None:
+        return None
+
+    async def stop(self) -> None:
         return None
 
 
@@ -87,6 +95,12 @@ class Orchestrator:
         self.conversation_id: str | None = None
         self._turn: asyncio.Task | None = None
         self._last_limit: RateLimit | None = None
+        self.on_activate: Callable[[], None] | None = None   # set by the voice loop: click on the signet
+
+    @property
+    def busy(self) -> bool:
+        """A turn is running (thinking or speaking)."""
+        return self._turn is not None and not self._turn.done()
 
     # ---- inbound from the UI ----
     async def on_ui(self, msg: dict[str, Any]) -> None:
@@ -98,8 +112,10 @@ class Orchestrator:
         elif t == "cancel":
             await self.cancel()
         elif t == "activate":
-            # voice capture arrives in step 4; for now clicking the signet toggles listening on screen only
-            log.info("activate pressed (voice not wired yet)")
+            if self.on_activate:
+                self.on_activate()
+            else:
+                log.info("activate pressed, but voice is off")
 
     def submit(self, text: str) -> asyncio.Task:
         """Start a turn; a new turn cancels one still running (the owner changed their mind)."""
@@ -108,9 +124,16 @@ class Orchestrator:
         self._turn = asyncio.create_task(self.handle_text(text))
         return self._turn
 
-    async def cancel(self) -> None:
+    async def cancel(self, state: str = "idle") -> None:
         if self._turn and not self._turn.done():
             self._turn.cancel()
+        await self.speaker.stop()
+        await self.signet.set_state(state)
+
+    async def say_line(self, text: str) -> None:
+        """Say one fixed line outside a turn (e.g. "I didn't catch that.") and wait for it."""
+        await self._speak_all(str(uuid.uuid4()), text)
+        await self.speaker.finish()
         await self.signet.set_state("idle")
 
     # ---- one turn ----
@@ -134,12 +157,13 @@ class Orchestrator:
             else:
                 reply = await self._ask_brain(text)
         except asyncio.CancelledError:
-            await self.signet.set_state("idle")
+            await self.speaker.stop()
             raise
         except BrainError as exc:
             log.error("brain failed: %s", exc)
             reply = "I lost my train of thought. Say that again?"
             await self._speak_all(turn_id, reply)
+        await self.speaker.finish()   # stay in "speaking" until the last sentence has been heard
         latency = int((time.monotonic() - t0) * 1000)
         self.store.add_turn(self.conversation_id, "elysia", reply, latency_ms=latency)
         logs.event(log, "turn", path="fast" if intent else "brain", latency_ms=latency, chars=len(reply))

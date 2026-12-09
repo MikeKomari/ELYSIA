@@ -33,6 +33,22 @@ class Settings:
     ui_port: int = 0                          # 0 = pick a free port
     log_level: str = "INFO"
     extra_mcp_servers: dict = field(default_factory=dict)  # owner-reviewed only (ADR 0007)
+    # ---- voice (phase 1a step 4) ----
+    voice: bool = True                        # false = typed input only
+    input_device: str = ""                    # "" = Windows default microphone
+    output_device: str = ""                   # "" = Windows default speaker
+    wake_model: str = ""                      # path to the "Elysia"/"Ely" ONNX model; "" = hotkey and click only
+    wake_threshold: float = 0.5               # raise for false wakes, lower for misses (runbook)
+    listen_timeout_seconds: float = 5.0       # stop listening if nobody speaks
+    end_silence_ms: int = 700                 # this much silence ends what you said
+    max_utterance_seconds: float = 15.0
+    stt_provider: str = "fish"                # fish | groq (ADR 0004)
+    stt_fallback: str = "groq"                # groq | none; used only if a Groq key is stored
+    stt_language: str = "en"
+    fish_voice_id: str = ""                   # Fish Audio voice (reference_id); "" = Fish's default voice
+    fish_tts_model: str = "s1"
+    tts_first_audio_seconds: float = 2.0      # slower than this counts as down: fall back to Edge-TTS
+    edge_voice: str = "en-US-AvaNeural"
 
 
 @dataclass(frozen=True)
@@ -72,7 +88,14 @@ def load_settings(path: Path | None = None) -> Settings:
     if "claude_command" in raw:
         cmd = raw["claude_command"]
         raw["claude_command"] = tuple([cmd] if isinstance(cmd, str) else cmd)
-    return Settings(**raw)
+    settings = Settings(**raw)
+    if settings.stt_provider not in ("fish", "groq"):
+        raise ConfigError(f"{path}: stt_provider must be fish or groq")
+    if settings.stt_fallback not in ("groq", "none"):
+        raise ConfigError(f"{path}: stt_fallback must be groq or none")
+    if not 0 < settings.wake_threshold < 1:
+        raise ConfigError(f"{path}: wake_threshold must be between 0 and 1")
+    return settings
 
 
 def load_apps(path: Path | None = None) -> list[AppEntry]:

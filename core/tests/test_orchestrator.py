@@ -39,10 +39,16 @@ class FakeBrain:
 
 class Speaker:
     def __init__(self):
-        self.said = []
+        self.said, self.finished, self.stopped = [], 0, 0
 
     async def say(self, s):
         self.said.append(s)
+
+    async def finish(self):
+        self.finished += 1
+
+    async def stop(self):
+        self.stopped += 1
 
 
 async def test_fast_path_skips_brain(registry, store, recorder):
@@ -89,3 +95,25 @@ async def test_fast_path_failure_does_not_read_out_errors(registry, store, recor
     registry._launch = boom
     reply = await Orchestrator(FakeSignet(), FakeBrain(), registry, store, Speaker()).handle_text("open spotify")
     assert reply == "I couldn't open Spotify."
+
+
+async def test_turn_waits_for_speech_before_idle(registry, store):
+    sig, spk = FakeSignet(), Speaker()
+    await Orchestrator(sig, FakeBrain([ev.TextDelta("All done here."), ev.TurnResult("", False, "success")]),
+                       registry, store, spk).handle_text("hi")
+    assert spk.finished == 1 and sig.log[-1] == ("state", "idle")
+
+
+async def test_cancel_stops_speech_and_sets_state(registry, store):
+    sig, spk = FakeSignet(), Speaker()
+    orch = Orchestrator(sig, FakeBrain(), registry, store, spk)
+    await orch.cancel(state="listening")
+    assert spk.stopped == 1 and sig.log[-1] == ("state", "listening")
+
+
+async def test_click_activates_voice(registry, store):
+    orch = Orchestrator(FakeSignet(), FakeBrain(), registry, store, Speaker())
+    pressed = []
+    orch.on_activate = lambda: pressed.append(True)
+    await orch.on_ui({"type": "activate"})
+    assert pressed == [True]
