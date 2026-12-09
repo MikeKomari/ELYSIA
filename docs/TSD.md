@@ -3,7 +3,7 @@
 ## Overview
 ELYSIA runs as two small programs on a Windows PC. The **core**, written in Python, handles the microphone, wake word, speech services, conversation and actions. The **signet UI**, a Tauri window, draws the animated emblem, subtitles and task list. The thinking is done by **Claude Code**, running in the background on the owner's Claude Pro subscription. Claude can only act through a short list of safe tools that ELYSIA provides: open or close an app, control media, open a link, or remember something. Fish Audio turns her replies into speech.
 
-Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, UI bridge, Claude Code session, tools MCP server, text turns, signet prototype wired to the core. Not built yet: voice (wake word, speech-to-text, Fish Audio), Tauri shell.
+Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, UI bridge, Claude Code session, tools MCP server, text turns, signet prototype wired to the core, and voice (step 4: wake word, hotkey, speech-to-text, streaming text-to-speech with fallbacks, follow-up window, interrupt). Not built yet: Tauri shell. Voice has not yet been run on Windows with real keys and a trained wake model.
 
 ## Scope and non-goals
 - **In scope:** everything in [PRD §Scope](PRD.md#scope), phase 1.
@@ -18,9 +18,9 @@ Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, U
 |---|---|---|---|
 | Signet UI | Signet animation, compact/HUD modes, subtitles, task list, typed input | Tauri 2 + WebView2, SVG + CSS 3D | `ui/` (planned); prototype `prototype/signet/` |
 | Emblem tracer | Turns the owner's emblem image into the git-ignored shape file the UI animates | Python, OpenCV, potracer | `tools/trace_signet.py` |
-| Core · audio | Mic capture (16 kHz mono), playback, output level for the signet | `sounddevice` | `core/elysia/audio/` (planned) |
-| Core · wake | Wake word "Elysia"/"Ely"; global hotkey `Win+Alt+E` (fallback `Ctrl+Shift+Alt+E`) | openWakeWord (ONNX), Win32 `RegisterHotKey` | `core/elysia/wake/` (planned) |
-| Core · speech | End-of-speech detection; speech-to-text; streaming text-to-speech | Silero VAD or WebRTC VAD; Fish Audio ASR/TTS; Edge-TTS fallback | `core/elysia/speech/` (planned) |
+| Core · audio | Mic capture (16 kHz mono), playback, output level for the signet | `sounddevice` | `core/elysia/audio/` |
+| Core · wake | Wake word "Elysia"/"Ely"; global hotkey `Win+Alt+E` (fallback `Ctrl+Shift+Alt+E`) | openWakeWord (ONNX), Win32 `RegisterHotKey` | `core/elysia/wake/` (wake word off until `wake_model` points to a trained model) |
+| Core · speech | End-of-speech detection; speech-to-text; streaming text-to-speech | Silero VAD (bundled with openWakeWord), energy detector as fallback; Fish Audio ASR/TTS over `httpx`; Groq Whisper fallback; Edge-TTS fallback decoded with `miniaudio` | `core/elysia/speech/`; voice loop `core/elysia/orchestrator/voice.py`; wiring `core/elysia/voice_setup.py` |
 | Core · orchestrator | Turn loop: fast-path intents, Claude turns, signet state/subtitles/tasks, sentence chunking for speech | Python `asyncio` | `core/elysia/orchestrator/`, `core/elysia/speech/chunker.py` |
 | Core · brain | Starts and supervises the Claude Code process; parses the stream-json events | `asyncio.subprocess` | `core/elysia/brain/` |
 | Core · UI bridge | WebSocket server on 127.0.0.1 with a per-launch token | `websockets` | `core/elysia/ui_bridge/` |
@@ -61,6 +61,9 @@ Notes on the flows:
 - **Fast path.** Simple "open/close <app>" commands that exactly match `apps.yaml` skip Claude entirely: lower latency, no subscription use.
 - **Streaming.** Claude's text is split into sentences as it arrives. Each sentence goes to Fish Audio immediately, and its audio plays as soon as it returns.
 - **Task list.** Built from Claude Code's `tool_use` events and its to-do updates in the event stream. No extra protocol is needed.
+- **Voice turn.** Until activation, mic frames go only to the local wake-word model. Listening ends after `end_silence_ms` of silence (default 700 ms), `max_utterance_seconds` (15 s), or no speech for `listen_timeout_seconds` (5 s). Sentences are queued to the speaker as Claude writes them; the turn stays in `speaking` until the last one has played. After the reply she listens for `followup_seconds` without the wake word (R-03).
+- **Interrupt (R-13).** The hotkey or a click while she is thinking or speaking cancels the turn, cuts the audio and starts listening. The wake word is ignored while she speaks, because her own voice would reach the mic (open question 7).
+- **Voice fallbacks.** Fish Audio slower than `tts_first_audio_seconds` (2 s) or failing is skipped for 60 s and Edge-TTS speaks instead; if both fail, subtitles only. Speech-to-text is retried once, then Groq if its key is stored. A missing key or missing voice libraries reduce voice, they never stop ELYSIA (table in `core/elysia/voice_setup.py`).
 - **Session.** One Claude Code process per conversation. A conversation ends after `OPEN QUESTION: idle timeout, suggest 10 min`. A new conversation can resume context with `--resume <session_id>` if the owner says "continue where we left off".
 
 ## Persona
