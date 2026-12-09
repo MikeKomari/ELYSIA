@@ -88,6 +88,6 @@ ELYSIA is not affiliated with or endorsed by HoYoverse. The characters and their
 - **Built (phase 1a, steps 1–3):** core skeleton, settings, JSON logs, SQLite memory, UI bridge (WebSocket contract), Claude Code session (locked down, crash-resume), tools MCP server, fast path, typed turns.
 - **Built (phase 1a, step 4):** voice: microphone and speaker, wake word (openWakeWord, needs your trained model), global hotkey, end-of-speech detection (Silero, energy fallback), speech-to-text (Fish Audio, retry, Groq fallback), streaming Fish Audio voice with Edge-TTS then subtitles-only fallback, follow-up window, interrupt by hotkey or click. Not yet run on a Windows PC with real keys.
 - **Built:** backup brain on Nous Portal with automatic failover, DuckDuckGo web search, keys in Windows Credential Manager. Tested live against Nous Portal.
-- **Tests:** TESTCOUNT, with fakes for audio, Claude and vendors.
+- **Tests:** 77, with fakes for audio, Claude and vendors.
 - **Next:** try voice and the backup brain on Windows with real keys and measure latency (TSD open question 1); then step 5, the Tauri window.
 - **Later:** phase 2, the 3D figurine.
