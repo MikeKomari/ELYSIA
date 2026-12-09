@@ -89,3 +89,59 @@ def test_protocol_rejects_bad_values():
         protocol.parse_inbound(json.dumps({"v": 2, "type": "cancel"}))
     with pytest.raises(protocol.ProtocolError):
         protocol.parse_inbound("x" * 9000)
+
+
+# ---- dev page serving (static_root) ----
+
+@pytest.fixture
+async def dev_bridge(tmp_path):
+    (tmp_path / "index.html").write_text("<!DOCTYPE html><p>signet</p>")
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "vendor" / "ammo.wasm").write_bytes(b"\0asm")
+    (tmp_path.parent / "secret.txt").write_text("nope")
+    b = UiBridge(port=0, static_root=tmp_path)
+    await b.start()
+    yield b
+    await b.stop()
+
+
+async def http_get(port, path, host=None):
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(f"GET {path} HTTP/1.1\r\nHost: {host or f'127.0.0.1:{port}'}\r\n\r\n".encode())
+    await writer.drain()
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 2)
+    lines = head.decode().split("\r\n")
+    headers = dict(l.split(": ", 1) for l in lines[1:] if ": " in l)
+    body = await reader.readexactly(int(headers.get("Content-Length", 0)))
+    writer.close()
+    return int(lines[0].split()[1]), headers, body
+
+
+async def test_dev_serves_page_and_wasm_type(dev_bridge):
+    status, headers, body = await http_get(dev_bridge.port, "/")
+    assert status == 200 and b"signet" in body and headers["Content-Type"].startswith("text/html")
+    status, headers, _ = await http_get(dev_bridge.port, "/vendor/ammo.wasm")
+    assert status == 200 and headers["Content-Type"] == "application/wasm"
+    assert dev_bridge.page_url == f"http://127.0.0.1:{dev_bridge.port}/index.html"
+
+
+async def test_dev_blocks_traversal_and_foreign_host(dev_bridge):
+    for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/vendor/../../secret.txt"):
+        status, _, body = await http_get(dev_bridge.port, path)
+        assert status == 404 and b"nope" not in body
+    status, _, _ = await http_get(dev_bridge.port, "/", host="evil.example:80")
+    assert status == 403
+
+
+async def test_dev_page_origin_may_connect_and_still_needs_token(dev_bridge):
+    origin = f"http://127.0.0.1:{dev_bridge.port}"
+    async with connect(dev_bridge.url, origin=origin) as ws:
+        assert await recv_types(ws, 2) == ["mode", "state"]
+    with pytest.raises(InvalidStatus):
+        async with connect(f"ws://127.0.0.1:{dev_bridge.port}/?token=wrong", origin=origin):
+            pass
+
+
+async def test_no_static_serving_without_static_root(bridge):
+    status, _, _ = await http_get(bridge.port, "/index.html")
+    assert status == 403
