@@ -72,3 +72,10 @@ def test_store_usable_from_worker_threads(store):
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         ids = list(pool.map(lambda i: store.remember("fact", f"fact number {i}"), range(20)))
     assert len(set(ids)) == 20 and len(store.recall("number", limit=20)) == 20
+
+
+def test_recent_turns_oldest_first(store):
+    cid = store.start_conversation()
+    for i in range(5):
+        store.add_turn(cid, "user" if i % 2 == 0 else "elysia", f"t{i}")
+    assert store.recent_turns(3) == [("user", "t2"), ("elysia", "t3"), ("user", "t4")]

@@ -10,3 +10,10 @@ ui_port: 0                   # 0 = pick a free port
 log_level: INFO
 # Extra MCP servers. Review each against ADR 0007 (no messaging, no file changes, no shell) before adding.
 extra_mcp_servers: {}
+
+# Brain (ADR 0012): auto = Claude Code first, backup when Claude is unavailable;
+# claude = Claude only; backup = backup only. Backup key: python -m elysia.secrets set nous_api_key
+brain: auto
+backup_base_url: https://inference-api.nousresearch.com/v1
+backup_model: deepseek/deepseek-v4.1-flash
+failover_cooldown_minutes: 10

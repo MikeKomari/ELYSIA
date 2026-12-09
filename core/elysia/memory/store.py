@@ -209,6 +209,13 @@ class MemoryStore:
         return cur.rowcount == 1
 
     @_locked
+    def recent_turns(self, limit: int = 10) -> list[tuple[str, str]]:
+        """The last `limit` turns across conversations, oldest first: [(role, text), ...]."""
+        rows = self.db.execute(
+            "SELECT role, text FROM turn ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,)).fetchall()
+        return [(r["role"], r["text"]) for r in reversed(rows)]
+
+    @_locked
     def profile(self, limit: int = 20) -> list[Memory]:
         """Most recent active memories, for the start-of-conversation summary."""
         rows = self.db.execute(

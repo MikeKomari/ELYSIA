@@ -33,6 +33,10 @@ class Settings:
     ui_port: int = 0                          # 0 = pick a free port
     log_level: str = "INFO"
     extra_mcp_servers: dict = field(default_factory=dict)  # owner-reviewed only (ADR 0007)
+    brain: str = "auto"                       # auto | claude | backup (ADR 0012)
+    backup_base_url: str = "https://inference-api.nousresearch.com/v1"
+    backup_model: str = "deepseek/deepseek-v4.1-flash"
+    failover_cooldown_minutes: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -69,6 +73,8 @@ def load_settings(path: Path | None = None) -> Settings:
     unknown = set(raw) - known
     if unknown:
         raise ConfigError(f"{path}: unknown settings {sorted(unknown)}")
+    if raw.get("brain", "auto") not in ("auto", "claude", "backup"):
+        raise ConfigError(f"{path}: brain must be auto, claude or backup")
     if "claude_command" in raw:
         cmd = raw["claude_command"]
         raw["claude_command"] = tuple([cmd] if isinstance(cmd, str) else cmd)

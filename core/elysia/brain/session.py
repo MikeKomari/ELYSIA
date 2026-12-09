@@ -102,11 +102,15 @@ class ClaudeSession:
         cmd = build_command(self.claude_command, self.model, self.mcp_config, self.system_prompt, self.session_id)
         log.info("starting claude session (resume=%s)", self.session_id)
         self._queue = asyncio.Queue()
-        self._proc = await asyncio.create_subprocess_exec(
-            *cmd, cwd=str(self.cwd), env=self.env,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            limit=16 * 1024 * 1024,
-        )
+        try:
+            self._proc = await asyncio.create_subprocess_exec(
+                *cmd, cwd=str(self.cwd), env=self.env,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                limit=16 * 1024 * 1024,
+            )
+        except OSError as exc:   # claude not installed / not on PATH
+            self._failures += 1
+            raise BrainError(f"cannot start Claude Code: {exc}") from exc
         self._reader = asyncio.create_task(self._read_stdout(self._proc))
         self._stderr = asyncio.create_task(self._read_stderr(self._proc))
 

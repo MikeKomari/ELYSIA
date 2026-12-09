@@ -15,7 +15,11 @@ from urllib.parse import quote
 
 from . import __version__, config, logs, paths, persona
 from .actions.apps import AppRegistry
+from .actions.toolbox import ToolBox
+from .brain.api_brain import ApiBrain
+from .brain.failover import FailoverBrain
 from .brain.session import ClaudeSession, write_mcp_config
+from .secrets import get_secret
 from .memory.store import MemoryStore
 from .orchestrator.core import Orchestrator
 from .ui_bridge.server import UiBridge
@@ -31,9 +35,19 @@ async def run(dev: bool) -> None:
     store = MemoryStore(paths.db_path())
     registry = AppRegistry(config.load_apps())
     mcp_config = write_mcp_config(paths.data_dir() / "mcp.json", settings.extra_mcp_servers)
-    brain = ClaudeSession(settings.claude_command, settings.model, mcp_config,
-                          persona.system_prompt(store.profile()), paths.workspace_dir(),
-                          settings.turn_timeout_seconds)
+    prompt = persona.system_prompt(store.profile())
+    claude = ClaudeSession(settings.claude_command, settings.model, mcp_config, prompt,
+                           paths.workspace_dir(), settings.turn_timeout_seconds)
+    backup = ApiBrain(settings.backup_base_url, settings.backup_model, get_secret("nous_api_key"),
+                      ToolBox(registry, store, web_search=True), prompt)
+    if settings.brain == "backup":
+        brain = backup
+    elif settings.brain == "claude" or not backup.configured:
+        if settings.brain == "auto":
+            log.warning("no backup key (nous_api_key): running without a backup brain")
+        brain = claude
+    else:
+        brain = FailoverBrain(claude, backup, store.recent_turns, settings.failover_cooldown_minutes * 60)
     bridge = UiBridge(port=settings.ui_port, allow_file_origin=dev)
     orch = Orchestrator(bridge, brain, registry, store)
     bridge.on_inbound = orch.on_ui

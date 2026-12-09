@@ -64,6 +64,7 @@ def task_title(name: str, args: dict[str, Any]) -> str:
         "recall": "Check memory",
         "forget": "Forget",
         "WebSearch": f"Search: {str(args.get('query', ''))[:48]}",
+        "web_search": f"Search: {str(args.get('query', ''))[:48]}",
         "WebFetch": "Read a web page",
     }
     return titles.get(short, short.replace("_", " ").capitalize())
