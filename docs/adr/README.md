@@ -14,3 +14,5 @@
 | [0010](0010-figurine-in-phase-2.md) | 3D figurine in phase 2 | Accepted | 2026-12-06 |
 | [0011](0011-emblem-art-stays-local.md) | Emblem art traced locally, never committed | Accepted | 2026-12-06 |
 | [0012](0012-backup-brain-with-automatic-failover.md) | Backup brain on Nous Portal, with automatic failover | Accepted | 2026-12-07 |
+| [0013](0013-character-theme-pack-stays-local.md) | Character theme pack, imported locally, never committed | Accepted | 2026-12-09 |
+| [0014](0014-mmd-figurine-replaces-signet-in-hud.md) | MMD figurine, loaded locally, replaces the signet in the HUD | Proposed | 2026-12-09 |

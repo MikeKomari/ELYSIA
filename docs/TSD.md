@@ -3,7 +3,7 @@
 ## Overview
 ELYSIA runs as two small programs on a Windows PC. The **core**, written in Python, handles the microphone, wake word, speech services, conversation and actions. The **signet UI**, a Tauri window, draws the animated emblem, subtitles and task list. The thinking is done by **Claude Code**, running in the background on the owner's Claude Pro subscription. If Claude Code can't answer, a **backup brain** on Nous Portal takes over automatically ([ADR 0012](adr/0012-backup-brain-with-automatic-failover.md)). Claude can only act through a short list of safe tools that ELYSIA provides: open or close an app, control media, open a link, or remember something. Fish Audio turns her replies into speech.
 
-Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, UI bridge, Claude Code session, tools MCP server, text turns, signet prototype wired to the core, backup brain with failover and DuckDuckGo web search, and voice (step 4: wake word, hotkey, speech-to-text, streaming text-to-speech with fallbacks, follow-up window, interrupt). Not built yet: Tauri shell. Voice has not yet been run on Windows with real keys and a trained wake model.
+Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, UI bridge, Claude Code session, tools MCP server, text turns, signet prototype wired to the core, 3D figurine in the HUD with lite mode, backup brain with failover and DuckDuckGo web search, and voice (step 4: wake word, hotkey, speech-to-text, streaming text-to-speech with fallbacks, follow-up window, interrupt). Not built yet: Tauri shell. Voice has not yet been run on Windows with real keys and a trained wake model.
 
 ## Scope and non-goals
 - **In scope:** everything in [PRD §Scope](PRD.md#scope), phase 1.
@@ -18,6 +18,10 @@ Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, U
 |---|---|---|---|
 | Signet UI | Signet animation, compact/HUD modes, subtitles, task list, typed input | Tauri 2 + WebView2, SVG + CSS 3D | `ui/` (planned); prototype `prototype/signet/` |
 | Emblem tracer | Turns the owner's emblem image into the git-ignored shape file the UI animates | Python, OpenCV, potracer | `tools/trace_signet.py` |
+| Theme importer | Turns a character art pack into the git-ignored theme pack: muted palette, dim sky, skill icons, portrait ([ADR 0013](adr/0013-character-theme-pack-stays-local.md)) | Python, Pillow | `tools/import_theme.py` → `prototype/signet/assets/theme/` |
+| Figurine | MMD model in the HUD instead of the signet: half-body shot, procedural idle and state poses, lip movement from the speech level, blinking, hair/cloth physics; lite mode unloads it ([ADR 0014](adr/0014-mmd-figurine-replaces-signet-in-hud.md)) | three.js 0.171 (vendored), MMDLoader, ammo.js wasm | `prototype/signet/figurine.js`, `vendor/three/` |
+| Model importer | Turns an MMD model zip into the git-ignored model folder: ASCII texture names, WebP textures ≤ 2048 px | Python, Pillow | `tools/import_model.py` → `prototype/signet/assets/model/` |
+| Console | Pastel terminal output; plain text when piped or `NO_COLOR` is set | Python, ANSI colours | `core/elysia/console.py` |
 | Core · audio | Mic capture (16 kHz mono), playback, output level for the signet | `sounddevice` | `core/elysia/audio/` |
 | Core · wake | Wake word "Elysia"/"Ely"; global hotkey `Win+Alt+E` (fallback `Ctrl+Shift+Alt+E`) | openWakeWord (ONNX), Win32 `RegisterHotKey` | `core/elysia/wake/` (wake word off until `wake_model` points to a trained model) |
 | Core · speech | End-of-speech detection; speech-to-text; streaming text-to-speech | Silero VAD (bundled with openWakeWord), energy detector as fallback; Fish Audio ASR/TTS over `httpx`; Groq Whisper fallback; Edge-TTS fallback decoded with `miniaudio` | `core/elysia/speech/`; voice loop `core/elysia/orchestrator/voice.py`; wiring `core/elysia/voice_setup.py` |
@@ -28,7 +32,7 @@ Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, U
 | ToolBox | The one list of allowed tools, shared by both brains; validates arguments, never raises, logs each call | Python | `core/elysia/actions/toolbox.py` |
 | Web search | DuckDuckGo results page via the `ddgs` library, DuckDuckGo backend only, no key; backup brain only (Claude has its own) | `ddgs` | `core/elysia/actions/websearch.py` |
 | Secrets | API keys in Windows Credential Manager; `ELYSIA_<NAME>` env override; set/check CLI | `keyring` | `core/elysia/secrets.py` |
-| Core · UI bridge | WebSocket server on 127.0.0.1 with a per-launch token | `websockets` | `core/elysia/ui_bridge/` |
+| Core · UI bridge | WebSocket server on 127.0.0.1 with a per-launch token; with `--dev`, also serves `prototype/signet/` over http on the same port (GET only, path-confined, loopback `Host` only) | `websockets` | `core/elysia/ui_bridge/` |
 | Tools MCP server | Allowlisted tools (see [ADR 0007](adr/0007-allowlisted-actions-only.md)) | Python MCP SDK 2.x (`MCPServer`), stdio | `core/elysia/tools_mcp/`, actions in `core/elysia/actions/` |
 | Settings | `settings.yaml`, `apps.yaml` in the data folder; defaults copied on first run | PyYAML | `core/elysia/config.py`, `core/elysia/defaults/` |
 | Memory | Conversations, turns, memories, tasks | SQLite + FTS5, WAL; one shared connection guarded by a lock (the MCP SDK runs tools on worker threads) | `core/elysia/memory/store.py` → `%LOCALAPPDATA%\ELYSIA\elysia.db` |

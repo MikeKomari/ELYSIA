@@ -24,7 +24,20 @@ Optional, for the backup brain ([ADR 0012](adr/0012-backup-brain-with-automatic-
 .venv\Scripts\python -m elysia.secrets set nous_api_key
 .venv\Scripts\python -m elysia.secrets check
 ```
-`--dev` prints a link to the signet page connected to the core. Type in the terminal or in the HUD's text box. Settings and the app list are created in `%LOCALAPPDATA%\ELYSIA` on first run.
+`--dev` serves the signet page on the bridge port and prints its `http://127.0.0.1:...` link, connected to the core. Type in the terminal or in the HUD's text box. Settings and the app list are created in `%LOCALAPPDATA%\ELYSIA` on first run.
+
+## Add the 3D figurine
+Once, import your model (it stays local, see [ADR 0014](adr/0014-mmd-figurine-replaces-signet-in-hud.md)):
+```
+pip install pillow
+python tools/import_model.py <path-to-model.zip> prototype/signet/assets/model
+```
+Add `--max-texture 1024` to use about a quarter of the texture memory. Then run the core with `--dev` and open the printed `http://` link; the figurine needs http and does not load from disk. `M` or the `LITE MODE` button turns her off and back on.
+
+## Figurine not showing
+- **Symptom:** HUD shows the signet instead of her.
+- **Check:** the page address starts with `http://127.0.0.1` (not `file://`); `prototype/signet/assets/model/model.js` exists; the button in the top right reads `FULL MODE` (not `LITE MODE`); the browser console (F12) for load errors.
+- **Fix:** open the link `--dev` prints; re-run `tools/import_model.py`; press `M`. If the PC struggles, stay in lite mode or re-import with `--max-texture 1024`.
 
 ## Deploy
 `OPEN QUESTION:` no installer yet (see [TSD §Deployment](TSD.md#deployment-and-environments)).

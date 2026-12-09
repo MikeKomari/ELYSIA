@@ -59,7 +59,20 @@ pip install opencv-python-headless numpy potracer
 python tools/trace_signet.py <path-to-emblem.jpg> prototype/signet/assets/signet-shape.js
 ```
 
-Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge or Chrome. Without the shape file, a placeholder emblem is shown.
+Optional Cyrene theme from your own art pack (also kept out of git, [ADR 0013](docs/adr/0013-character-theme-pack-stays-local.md)):
+
+```
+pip install pillow
+python tools/import_theme.py <path-to-Cyrene-pack.zip> prototype/signet/assets/theme
+```
+
+Optional 3D figurine from your own MMD model (also kept out of git, [ADR 0014](docs/adr/0014-mmd-figurine-replaces-signet-in-hud.md)). In the HUD she replaces the signet, talks, blinks and moves:
+
+```
+python tools/import_model.py <path-to-model.zip> prototype/signet/assets/model
+```
+
+Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge or Chrome. Without the shape file, a placeholder emblem is shown; without the theme pack, the default lavender look. The figurine needs the page served over http: use the link `python -m elysia --dev` prints (from disk, the signet shows instead).
 
 | Key | Action |
 |---|---|
@@ -68,6 +81,7 @@ Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge o
 | `F` | Switch compact orb / full-screen HUD (or double-click the signet) |
 | `S` | Run a demo conversation |
 | `D` | Hide the prototype controls |
+| `M` | Lite mode: turn the figurine and decorative effects off or on (also the button top right) |
 
 ## Docs
 | Doc | What it answers |
@@ -88,6 +102,6 @@ ELYSIA is not affiliated with or endorsed by HoYoverse. The characters and their
 - **Built (phase 1a, steps 1–3):** core skeleton, settings, JSON logs, SQLite memory, UI bridge (WebSocket contract), Claude Code session (locked down, crash-resume), tools MCP server, fast path, typed turns.
 - **Built (phase 1a, step 4):** voice: microphone and speaker, wake word (openWakeWord, needs your trained model), global hotkey, end-of-speech detection (Silero, energy fallback), speech-to-text (Fish Audio, retry, Groq fallback), streaming Fish Audio voice with Edge-TTS then subtitles-only fallback, follow-up window, interrupt by hotkey or click. Not yet run on a Windows PC with real keys.
 - **Built:** backup brain on Nous Portal with automatic failover, DuckDuckGo web search, keys in Windows Credential Manager. Tested live against Nous Portal.
-- **Tests:** 77, with fakes for audio, Claude and vendors.
+- **Tests:** 85, with fakes for audio, Claude and vendors.
 - **Next:** try voice and the backup brain on Windows with real keys and measure latency (TSD open question 1); then step 5, the Tauri window.
 - **Later:** phase 2, the 3D figurine.

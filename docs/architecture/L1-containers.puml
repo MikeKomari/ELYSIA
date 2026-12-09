@@ -7,7 +7,7 @@ skinparam componentStyle rectangle
 actor "Owner" as owner
 
 package "ELYSIA (Windows PC)" {
-  component "Signet UI\n[Tauri + WebView2, SVG/CSS]\ncompact orb · full-screen HUD" as ui
+  component "Signet UI\n[Tauri + WebView2, SVG/CSS, three.js]\ncompact orb · full-screen HUD\n3D figurine (lite mode off switch)" as ui
   component "ELYSIA Core\n[Python 3.12]\naudio · wake word · speech · orchestrator\nfast-path intents · UI bridge\nfailover · backup brain · ToolBox" as core
   component "ELYSIA Tools MCP server\n[Python, same package]\nopen_app · close_app · media_control\nopen_url · remember · recall · forget" as mcp
   component "Claude Code CLI\n[headless, stream-json]" as cc
