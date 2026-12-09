@@ -14,6 +14,15 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+# Voice (step 4). Without these, ELYSIA still runs with typed input.
+voice = [
+  "sounddevice>=0.5",      # microphone and speaker (PortAudio)
+  "numpy>=1.26",
+  "openwakeword>=0.6",     # wake word and Silero VAD, ONNX
+  "onnxruntime>=1.18",
+  "edge-tts>=7",           # fallback voice (R-17)
+  "miniaudio>=1.61",       # decodes Edge-TTS MP3
+]
 
 [project.scripts]
 elysia = "elysia.__main__:main"

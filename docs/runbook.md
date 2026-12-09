@@ -54,7 +54,7 @@ Optional, for the backup brain ([ADR 0012](adr/0012-backup-brain-with-automatic-
 ## Fish Audio failure
 - **Symptom:** robotic fallback voice or subtitles only; "Voice key missing."
 - **Check:** `Test-NetConnection api.fish.audio -Port 443`; check the Fish Audio status page and account balance.
-- **Fix:** if the key changed, store the new one: `python -m keyring set elysia fish_api_key` (keyring CLI; works once the core's dependencies are installed). Restart ELYSIA.
+- **Fix:** if the key changed, store the new one: `python -m elysia.secrets set fish_api_key`. Restart ELYSIA.
 - **Escalate to:** Fish Audio support.
 
 ## Offline
@@ -68,12 +68,13 @@ Optional, for the backup brain ([ADR 0012](adr/0012-backup-brain-with-automatic-
 - **Fix:** close apps holding the mic exclusively (some call apps do), then wait about 10 seconds.
 
 ## Hotkey not working
-- **Symptom:** `Win+Alt+E` does nothing; the log says the hotkey is taken (planned).
-- **Fix:** ELYSIA falls back to `Ctrl+Shift+Alt+E`. To pick another, set `hotkey` in `settings.yaml` (planned) and restart.
+- **Symptom:** `Win+Alt+E` does nothing; the log says the hotkey is taken.
+- **Fix:** ELYSIA falls back to `Ctrl+Shift+Alt+E`. To pick another, set `hotkey` in `settings.yaml` (for example `ctrl+alt+f9`) and restart. On start-up the terminal lists which ways to talk are active.
 
 ## Wake word tuning
 - **Symptom:** wakes on its own, or ignores "Elysia".
-- **Fix:** adjust `wake.threshold` in `settings.yaml` (planned): raise it for false wakes, lower it for misses. Retrain the custom model with more negative samples if needed.
+- **Fix:** adjust `wake_threshold` in `settings.yaml` (default 0.5): raise it for false wakes, lower it for misses. Count false wakes in the log: a `wake` event followed by `no_speech`. Retrain the custom model with more negative samples if needed.
+- **No wake word at all:** `wake_model` must point to an ONNX model trained for "Elysia"/"Ely" with openWakeWord's training notebook; until then the hotkey and a click still work. The Silero VAD model files are fetched once with `python -c "import openwakeword.utils as u; u.download_models()"`; without them ELYSIA uses a simpler loudness detector (log: `Silero VAD unavailable`).
 
 ## UI gone
 - **Symptom:** no signet on screen, but ELYSIA still answers.

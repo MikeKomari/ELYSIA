@@ -4,7 +4,7 @@ An environment variable ELYSIA_<NAME> overrides the stored value (used by tests,
 sessions where a proxy injects the real key into requests).
 
 Store a key (prompts without echo):   python -m elysia.secrets set nous_api_key
-Names in use: nous_api_key, fish_api_key
+Names in use: nous_api_key, fish_api_key, groq_api_key
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import os
 import sys
 
 SERVICE = "elysia"
-KNOWN = ("nous_api_key", "fish_api_key")
+KNOWN = ("nous_api_key", "fish_api_key", "groq_api_key")
 
 
 def get_secret(name: str) -> str | None:

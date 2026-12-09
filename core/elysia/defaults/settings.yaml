@@ -17,3 +17,20 @@ brain: auto
 backup_base_url: https://inference-api.nousresearch.com/v1
 backup_model: deepseek/deepseek-v4.1-flash
 failover_cooldown_minutes: 10
+
+# ---- Voice ----
+voice: true                  # false = typed input only
+input_device: ""             # "" = Windows default microphone
+output_device: ""            # "" = Windows default speaker
+wake_model: ""               # path to your "Elysia"/"Ely" .onnx model; empty = hotkey and click only
+wake_threshold: 0.5          # raise for false wakes, lower for misses
+listen_timeout_seconds: 5
+end_silence_ms: 700          # this much silence ends what you said
+max_utterance_seconds: 15
+stt_provider: fish           # fish | groq
+stt_fallback: groq           # groq | none (needs a Groq key)
+stt_language: en
+fish_voice_id: ""            # Fish Audio voice id; empty = Fish's default
+fish_tts_model: s1
+tts_first_audio_seconds: 2   # slower than this: fall back to Edge-TTS
+edge_voice: en-US-AvaNeural
