@@ -30,14 +30,17 @@ flowchart LR
 Detailed PlantUML sources live in [`docs/architecture/`](docs/architecture/).
 
 ## Quick start
-Voice isn't built yet; you can talk to ELYSIA by typing. Run the core on Windows (Python 3.12, Claude Code signed in):
+Run the core on Windows (Python 3.12, Claude Code signed in):
 
 ```
 cd core
 py -3.12 -m venv .venv
-.venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\pip install -e ".[dev,voice]"
+.venv\Scripts\python -m keyring set elysia fish_api_key
 .venv\Scripts\python -m elysia --dev
 ```
+
+Press `Win+Alt+E` or click the signet, then speak. Without a Fish Audio key she uses Groq for listening (`python -m keyring set elysia groq_api_key`) and Edge-TTS for speaking. Without either speech-to-text key, or without the `voice` extras, you can still type in the terminal or the HUD. The wake word needs a custom "Elysia"/"Ely" model: set `wake_model` in `settings.yaml` (see [runbook](docs/runbook.md#wake-word-tuning)).
 
 It prints a link to the signet page, connected live. Type in the terminal or the HUD's text box.
 
@@ -75,5 +78,6 @@ ELYSIA is not affiliated with or endorsed by HoYoverse. The characters and their
 ## Status
 - **Done:** design docs; signet prototype (1.8 s line-draw boot, endless idle loop, all states, compact and HUD modes, subtitles, task list); emblem tracer.
 - **Built (phase 1a, steps 1–3):** core skeleton, settings, JSON logs, SQLite memory, UI bridge (WebSocket contract), Claude Code session (locked down, crash-resume), tools MCP server, fast path, typed turns. 31 tests.
-- **Next:** step 4, voice (Fish Audio speech in/out, wake word, hotkey); then step 5, the Tauri window.
+- **Built (phase 1a, step 4):** voice: microphone and speaker, wake word (openWakeWord, needs your trained model), global hotkey, end-of-speech detection (Silero, energy fallback), speech-to-text (Fish Audio, retry, Groq fallback), streaming Fish Audio voice with Edge-TTS then subtitles-only fallback, follow-up window, interrupt by hotkey or click. 64 tests, with fakes for audio and vendors; not yet run on a Windows PC with real keys.
+- **Next:** try step 4 on Windows with real keys and measure latency (TSD open question 1); then step 5, the Tauri window.
 - **Later:** phase 2, the 3D figurine.
