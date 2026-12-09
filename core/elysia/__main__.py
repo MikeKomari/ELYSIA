@@ -1,7 +1,7 @@
 """Run the ELYSIA core.
 
     python -m elysia            # normal run (the Tauri UI will launch itself here in step 5)
-    python -m elysia --dev      # also accepts the prototype page opened from disk, and prints its URL
+    python -m elysia --dev      # also serves the prototype page (with the 3D model) and prints its URL
 
 Talk to ELYSIA with the wake word, the hotkey or a click on the signet, or type in this terminal.
 """
@@ -24,7 +24,7 @@ from .memory.store import MemoryStore
 from .orchestrator.core import Orchestrator
 from .ui_bridge.server import UiBridge
 from .wake.hotkey import GlobalHotkey
-from . import voice_setup
+from . import console, voice_setup
 
 log = logging.getLogger("elysia")
 
@@ -50,7 +50,9 @@ async def run(dev: bool) -> None:
         brain = claude
     else:
         brain = FailoverBrain(claude, backup, store.recent_turns, settings.failover_cooldown_minutes * 60)
-    bridge = UiBridge(port=settings.ui_port, allow_file_origin=dev)
+    signet = paths.repo_root() / "prototype" / "signet"
+    bridge = UiBridge(port=settings.ui_port, allow_file_origin=dev,
+                      static_root=signet if dev and signet.is_dir() else None)
     orch = Orchestrator(bridge, brain, registry, store)
     voice = voice_setup.build(settings, orch, bridge)
     for note in voice.notes:
@@ -65,9 +67,10 @@ async def run(dev: bool) -> None:
     bridge.on_inbound = orch.on_ui
     await bridge.start()
 
+    print(console.banner(), flush=True)
     if dev:
-        page = (paths.repo_root() / "prototype" / "signet" / "index.html").as_uri()
-        print(f"\nOpen the signet:\n  {page}?ws={bridge.port}&token={quote(bridge.token)}\n", flush=True)
+        page = bridge.page_url or (signet / "index.html").as_uri()
+        print(f"{console.hint('Open the signet:')}\n  {page}?ws={bridge.port}&token={quote(bridge.token)}\n", flush=True)
 
     await bridge.set_state("boot")
     await asyncio.sleep(1.8)   # matches the signet's boot animation
@@ -77,9 +80,9 @@ async def run(dev: bool) -> None:
         voice_task = asyncio.create_task(voice.loop.run())
         ways = (["say her name"] if voice.loop.wake else []) + ([f"press {registered}"] if registered else [])
         ways += ["click the signet", "or type here"]
-        print(f"Talk to ELYSIA: {', '.join(ways)} (Ctrl+C to quit).", flush=True)
+        print(console.hint(f"Talk to ELYSIA: {', '.join(ways)} (Ctrl+C to quit)."), flush=True)
     else:
-        print("Type to ELYSIA (Ctrl+C to quit).", flush=True)
+        print(console.hint("Type to ELYSIA (Ctrl+C to quit)."), flush=True)
 
     loop = asyncio.get_running_loop()
     try:
@@ -89,7 +92,7 @@ async def run(dev: bool) -> None:
                 await asyncio.Event().wait()   # stdin closed (e.g. started by Tauri): keep serving the UI
             if line.strip():
                 reply = await orch.submit(line)
-                print(f"ELYSIA: {reply}", flush=True)
+                print(console.elysia_says(reply), flush=True)
     finally:
         if voice_task:
             voice_task.cancel()
@@ -104,7 +107,7 @@ async def run(dev: bool) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="elysia", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dev", action="store_true", help="allow the prototype page from disk and print its URL")
+    ap.add_argument("--dev", action="store_true", help="serve the prototype page over http on the bridge port and print its URL")
     args = ap.parse_args()
     try:
         asyncio.run(run(args.dev))

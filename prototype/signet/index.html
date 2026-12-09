@@ -9,10 +9,16 @@
   - Zero dependencies: SVG + CSS 3D transforms + ~300 lines of JS (see ADR 0006).
   - The signet is loaded from assets/signet-shape.js (your emblem, traced by tools/trace_signet.py,
     git-ignored). If that file is missing, a built-in placeholder design is drawn instead.
+  - Optional character theme from assets/theme/theme.js (made by tools/import_theme.py from your own
+    art pack, git-ignored, ADR 0013): muted colours, a dim sky, skill icons, portrait.
+    Without it, the default lavender look is used.
+  - Optional 3D figurine from assets/model/ (made by tools/import_model.py, git-ignored, ADR 0014), drawn by
+    figurine.js. When it loads, she replaces the signet on the HUD. The LITE button (or M) unloads her and
+    the decorative effects to save power. Models need the page served over http (python -m elysia --dev).
   - Two display modes: compact (floating orb) and HUD (full-screen overlay).
   - States: boot -> idle (infinite loop) -> listening -> thinking -> speaking -> error.
   Keyboard: 1 idle · 2 listening · 3 thinking · 4 speaking · 5 error · B replay boot
-            F toggle compact/HUD · S run demo conversation · D toggle this dev panel
+            F toggle compact/HUD · S run demo conversation · D toggle this dev panel · M model / lite mode
 -->
 <style>
   :root {
@@ -283,6 +289,96 @@
   @keyframes load { 0% { transform: scaleX(0); } 100% { transform: scaleX(1); } }
   @keyframes slideIn { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
 
+  /* =====================================================================================
+     Character theme (body.themed). Loaded only when assets/theme/theme.js exists (ADR 0013).
+     Restrained on purpose: muted colours, a dim blurred sky,
+     skill icons as UI glyphs, her portrait beside her subtitles. Nothing else is layered on.
+     ===================================================================================== */
+  body.themed {
+    --bg: #120c1d; --lav: #a596d6; --lav-hi: #e3d6ee; --lav-lo: #6f5fa8; --pink: #cf96b8;
+    --ice: #8fb3d6; --text: #ece3f0; --muted: #9688ab; --danger: #d9718f;
+  }
+  body.themed::before {
+    background:
+      radial-gradient(1000px 650px at 15% 0%, #261a3d 0%, transparent 60%),
+      radial-gradient(800px 550px at 95% 100%, #2c1a31 0%, transparent 60%),
+      linear-gradient(160deg, #150e22, #0e0918);
+  }
+  #themeSky { position: fixed; inset: -6%; pointer-events: none; opacity: 0; transition: opacity 1s ease; z-index: 0;
+    background: var(--sky) center/cover no-repeat; filter: blur(34px) saturate(.7) brightness(.55); }
+  body.themed.hud #themeSky { opacity: .35; }
+  body.themed #hud { z-index: 1;
+    background:
+      radial-gradient(circle at 50% 43%, rgba(207,150,184,.08) 0%, rgba(18,12,29,0) 34%),
+      radial-gradient(ellipse at 50% 45%, rgba(18,12,29,.35) 0%, rgba(12,8,20,.92) 75%); }
+  body.themed #hud::after { background: repeating-linear-gradient(0deg, rgba(255,240,250,.012) 0 1px, transparent 1px 3px); }
+  body.themed .corner { border-color: rgba(207,150,184,.35); }
+  body.themed #hudRings [stroke="#b79cff"] { stroke: var(--lav); }
+  body.themed #hudRings [fill="#b79cff"] { fill: var(--lav); }
+  body.themed #hudRings [fill="#f4a6d7"] { fill: var(--ice); }
+  body.themed #hudRings { opacity: .7; }
+  body.themed #hudRings text { fill: #7d7094; }
+
+  /* soft glow behind the signet; it lives inside #stage, so it follows the signet into compact mode */
+  #stage .t-glow { position: absolute; left: 50%; top: 50%; pointer-events: none;
+    display: none; transform: translate(-50%, -50%); }
+  body.themed #stage .t-glow { display: block; }
+  #stage .t-glow { width: calc(var(--size) * .8); height: calc(var(--size) * .8); top: 58%; z-index: -1; border-radius: 50%;
+    background: radial-gradient(circle, rgba(226,190,214,.35) 0%, rgba(207,150,184,.12) 40%, rgba(143,179,214,0) 70%);
+    opacity: calc(.15 + var(--level) * .6); transition: opacity .08s linear; }
+  body.themed[data-state="listening"] #stage .t-glow { animation: glowPulse 1.8s ease-in-out infinite; }
+  body.themed[data-state="thinking"] #stage .t-glow { animation: glowPulse 1s ease-in-out infinite; }
+  body.themed #sway { z-index: 1; }
+
+  /* text and panels */
+  body.themed #status, body.themed #tasks, body.themed #subs, body.themed #ask, body.themed #bootText,
+  body.themed #taskBadge, body.themed #dev { z-index: 5; }
+  body.themed #stage { z-index: 4; }
+  body.themed #status b { color: var(--pink); }
+  body.themed #subs .line { text-shadow: 0 2px 10px rgba(12,8,20,.9); }
+  body.themed #subs .who { color: var(--lav-hi); display: flex; align-items: center; justify-content: center; gap: 10px; }
+  body.themed #subs .who[data-who="elysia"]::before { content: ""; width: 30px; height: 30px; border-radius: 50%;
+    background: var(--avatar) center/cover; box-shadow: 0 0 0 1.5px rgba(207,150,184,.7); filter: saturate(.8); }
+  body.themed.compact #subs .line { background: rgba(26,17,38,.9); border-color: rgba(207,150,184,.3); }
+  body.themed #tasks h3, body.themed #ask input { border-color: rgba(207,150,184,.25); }
+
+  /* skill icons, tinted with CSS masks */
+  .ticon { display: inline-block; width: 18px; height: 18px; background: currentColor; vertical-align: -4px;
+    -webkit-mask: var(--icon) center/contain no-repeat; mask: var(--icon) center/contain no-repeat; }
+  #stateIcon { display: none; margin-right: 8px; color: var(--pink); }
+  body.themed #stateIcon { display: inline-block; }
+  body.themed .dot { display: none; }
+  body.themed[data-state="listening"] #stateIcon { color: var(--ice); }
+  body.themed[data-state="thinking"] #stateIcon { animation: spin 3s linear infinite; }
+  body.themed[data-state="error"] #stateIcon { color: var(--danger); }
+  body.themed #tasks li .ic { border: 0; border-radius: 0; width: 18px; height: 18px; flex-basis: 18px; margin-top: 0;
+    background: var(--muted); -webkit-mask: var(--icon-pending) center/contain no-repeat; mask: var(--icon-pending) center/contain no-repeat; }
+  body.themed #tasks li .ic::after { display: none; }
+  body.themed #tasks li.running .ic { background: var(--ice); animation: spin 2.4s linear infinite;
+    -webkit-mask-image: var(--icon-running); mask-image: var(--icon-running); }
+  body.themed #tasks li.done .ic { background: var(--pink); -webkit-mask-image: var(--icon-done); mask-image: var(--icon-done); }
+  body.themed #tasks li.blocked .ic { background: var(--danger); -webkit-mask-image: var(--icon-blocked); mask-image: var(--icon-blocked); }
+
+  @keyframes glowPulse { 0%, 100% { opacity: .15; } 50% { opacity: .45; } }
+
+  /* ---------- 3D figurine (ADR 0014) and lite mode ---------- */
+  #figure { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .9s ease; }
+  body.themed #figure { z-index: 3; }
+  body.figure-ready.hud:not(.lite) #figure { opacity: 1; }
+  #sway, #stage .t-glow { transition: opacity .6s ease; }
+  body.figure-ready.hud:not(.lite) #sway, body.figure-ready.hud:not(.lite) #stage .t-glow { opacity: 0; }
+  body.figure-ready.hud:not(.lite) #hudRings { opacity: .3; }
+  body.lite #themeSky, body.lite #hud::after { display: none; }
+  body.lite .hud-spin, body.lite .hud-spin-r, body.lite .hud-spin-f { animation-play-state: paused; }
+  body.lite #stage .t-glow { display: none; }
+  #liteBtn { position: fixed; right: 96px; top: 58px; z-index: 6; display: none;
+    font: 600 11px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: .2em; color: var(--muted);
+    background: rgba(20,13,38,.6); border: 1px solid rgba(183,156,255,.3); border-radius: 999px; padding: 7px 12px; cursor: pointer; }
+  body.hud #liteBtn { display: block; }
+  #liteBtn:hover { color: var(--text); border-color: var(--lav); }
+  #liteBtn:focus-visible { outline: 2px solid var(--lav); outline-offset: 2px; }
+  #liteBtn[aria-pressed="true"] { color: var(--lav-hi); }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
     #pulse { transition: none; }
@@ -296,8 +392,12 @@
   <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
 </div>
 
+<div id="figure" aria-hidden="true"></div>
+<button id="liteBtn" type="button" aria-pressed="false"
+        title="Lite mode unloads the 3D model and decorative effects to save power (M)">FULL MODE · M</button>
+
 <div id="status" aria-hidden="true">
-  <span><i class="dot"></i><b>ELYSIA</b> &nbsp;·&nbsp; <span id="stateLabel">BOOT</span></span>
+  <span><i class="dot"></i><i class="ticon" id="stateIcon"></i><b>ELYSIA</b> &nbsp;·&nbsp; <span id="stateLabel">BOOT</span></span>
   <span id="clock">--:--:--</span>
 </div>
 
@@ -350,6 +450,14 @@
 <!-- Local only, git-ignored. Create it with: python tools/trace_signet.py <your-emblem.jpg> prototype/signet/assets/signet-shape.js
      Without it, the page falls back to the built-in placeholder design. -->
 <script src="assets/signet-shape.js"></script>
+<!-- Local only, git-ignored (ADR 0013). Create it with: python tools/import_theme.py <art-pack.zip> prototype/signet/assets/theme -->
+<script src="assets/theme/theme.js"></script>
+<!-- Local only, git-ignored (ADR 0014). Create it with: python tools/import_model.py <model.zip> prototype/signet/assets/model -->
+<script src="assets/model/model.js"></script>
+<script type="importmap">
+  { "imports": { "three": "./vendor/three/build/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+<script type="module" src="figurine.js"></script>
 <script>
 (() => {
   "use strict";
@@ -472,6 +580,46 @@
     h.innerHTML = s;
   })();
 
+
+  /* ---------------- character theme (optional, ADR 0013) ---------------- */
+  const THEME = window.ELYSIA_THEME || null;
+  const STATE_ICON = { boot: "eidolon-1", idle: "talent", listening: "technique-enhanced", thinking: "skill",
+                       speaking: "ultimate-ready", error: "trace-3" };
+  const themeSrc = (rel) => rel.startsWith("data:") ? rel : `assets/theme/${rel}`;
+  (function applyTheme() {
+    if (!THEME) return;
+    const url = (rel) => `url("${themeSrc(rel)}")`;
+    const img = THEME.images || {}, ic = THEME.icons || {};
+    const b = document.body;
+    b.classList.add("themed");
+    if (img.sky) b.style.setProperty("--sky", url(img.sky));
+    if (img.avatar) b.style.setProperty("--avatar", url(img.avatar));
+    for (const [k, icon] of [["pending", "technique"], ["running", "skill"], ["done", "talent"], ["blocked", "trace-3"]])
+      if (ic[icon]) b.style.setProperty(`--icon-${k}`, url(ic[icon]));
+    const add = (tag, attrs, parent, before) => {
+      const el = Object.assign(document.createElement(tag), attrs);
+      el.setAttribute("aria-hidden", "true");
+      before ? parent.insertBefore(el, before) : parent.appendChild(el);
+      return el;
+    };
+    add("div", { id: "themeSky" }, b, b.firstChild);
+    const stage = $("#stage"), sway = $("#sway");
+    add("div", { className: "t-glow" }, stage, sway);
+    if (img.favicon) add("link", { rel: "icon", href: `assets/theme/${img.favicon}` }, document.head);
+    // recolour the signet: muted rose, dusk lavender and the blue of her feathers
+    const stops = { gHi: ["#ead0df", "#b9809f"], gLo: ["#8f80c0", "#4e3f86"], gBand: ["#cdb3cc", "#7f95bf", "#cdb3cc"],
+                    gPetal: ["#8fb3d6", "#dcc3d4", "#efe2ea"] };
+    for (const [id, cols] of Object.entries(stops))
+      document.querySelectorAll(`#${id} stop`).forEach((s, i) => s.setAttribute("stop-color", cols[i] || cols[cols.length - 1]));
+    document.title = `ELYSIA · ${THEME.name || "theme"}`;
+    console.info(`ELYSIA theme: ${THEME.name}. ${THEME.credit || ""}`);
+  })();
+  function themeIcon(st) {
+    if (!THEME) return;
+    const name = STATE_ICON[st], rel = name && (THEME.icons || {})[name];
+    if (rel) $("#stateIcon").style.setProperty("--icon", `url("${themeSrc(rel)}")`);
+  }
+
   /* ---------------- state machine ---------------- */
   const body = document.body;
   const LABELS = { boot: "BOOT", idle: "STANDING BY", listening: "LISTENING", thinking: "THINKING", speaking: "SPEAKING", error: "OFFLINE" };
@@ -480,6 +628,7 @@
   function setState(st) {
     body.dataset.state = st;
     $("#stateLabel").textContent = LABELS[st] || st.toUpperCase();
+    themeIcon(st);
     document.querySelectorAll("#dev [data-st]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.st === st)));
     clearInterval(levelTimer);
     if (st === "speaking" && !LIVE) {
@@ -517,7 +666,7 @@
     return new Promise(res => {
       clearInterval(subTimer);
       const line = $("#line");
-      $("#who").textContent = who === "user" ? "YOU" : "ELYSIA";
+      $("#who").textContent = who === "user" ? "YOU" : "ELYSIA"; $("#who").dataset.who = who;
       line.className = "line" + (who === "user" ? " user" : "");
       line.innerHTML = text.split(" ").map(w => `<span>${w}&nbsp;</span>`).join("");
       const words = line.querySelectorAll("span");
@@ -528,7 +677,7 @@
       }, msPerWord);
     });
   }
-  const clearSubs = () => { $("#line").innerHTML = ""; $("#who").textContent = ""; };
+  const clearSubs = () => { $("#line").innerHTML = ""; $("#who").textContent = ""; delete $("#who").dataset.who; };
 
   /* ---------------- tasks ---------------- */
   const tasks = [];
@@ -568,6 +717,22 @@
     demoRunning = false;
   }
 
+  /* ---------------- lite mode: unload the 3D model and decorative effects (M) ---------------- */
+  const liteBtn = $("#liteBtn");
+  function applyLite() {
+    const lite = localStorage.getItem("elysia.model") === "off";
+    body.classList.toggle("lite", lite);
+    liteBtn.textContent = lite ? "LITE MODE · M" : "FULL MODE · M";
+    liteBtn.setAttribute("aria-pressed", String(lite));
+    dispatchEvent(new Event("elysia:model"));       // figurine.js loads or unloads the model
+  }
+  const toggleLite = () => {
+    localStorage.setItem("elysia.model", body.classList.contains("lite") ? "on" : "off");
+    applyLite();
+  };
+  liteBtn.addEventListener("click", toggleLite);
+  applyLite();
+
   /* ---------------- wiring ---------------- */
   document.querySelectorAll("#dev [data-st]").forEach(b => b.addEventListener("click", () => setState(b.dataset.st)));
   $("#bBoot").addEventListener("click", boot);
@@ -582,6 +747,7 @@
   stage.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); stage.click(); } });
   addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT") { if (e.key === "Escape" && LIVE) send("cancel"); return; }
+    if (LIVE && e.key.toLowerCase() === "m") return toggleLite();
     if (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
     if (LIVE && e.key === "Escape") return send("cancel");
     const map = { "1": "idle", "2": "listening", "3": "thinking", "4": "speaking", "5": "error" };
@@ -590,6 +756,7 @@
     else if (e.key.toLowerCase() === "f") toggleMode();
     else if (e.key.toLowerCase() === "s") demo();
     else if (e.key.toLowerCase() === "d") $("#dev").classList.toggle("hidden");
+    else if (e.key.toLowerCase() === "m") toggleLite();
   });
   setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], { hour12: false }); }, 1000);
 
@@ -601,7 +768,7 @@
   }
   function showSub(who, text) {
     clearInterval(subTimer);
-    $("#who").textContent = who === "user" ? "YOU" : "ELYSIA";
+    $("#who").textContent = who === "user" ? "YOU" : "ELYSIA"; $("#who").dataset.who = who;
     const line = $("#line");
     line.className = "line" + (who === "user" ? " user" : "");
     line.innerHTML = "";

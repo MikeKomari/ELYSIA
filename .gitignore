@@ -1,6 +1,12 @@
 # Emblem art you do not own stays local (see ADR 0011)
 prototype/signet/assets/signet-shape.js
 
+# Character theme pack (game art, personal use only; see ADR 0013)
+prototype/signet/assets/theme/
+
+# 3D model (redistribution forbidden by its rules; see ADR 0014)
+prototype/signet/assets/model/
+
 # Python
 __pycache__/
 *.egg-info/
