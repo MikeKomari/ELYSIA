@@ -8,7 +8,7 @@ actor "Owner" as owner
 
 package "ELYSIA (Windows PC)" {
   component "Signet UI\n[Tauri + WebView2, SVG/CSS]\ncompact orb · full-screen HUD" as ui
-  component "ELYSIA Core\n[Python 3.12]\naudio · wake word · speech · orchestrator\nfast-path intents · UI bridge" as core
+  component "ELYSIA Core\n[Python 3.12]\naudio · wake word · speech · orchestrator\nfast-path intents · UI bridge\nfailover · backup brain · ToolBox" as core
   component "ELYSIA Tools MCP server\n[Python, same package]\nopen_app · close_app · media_control\nopen_url · remember · recall · forget" as mcp
   component "Claude Code CLI\n[headless, stream-json]" as cc
   database "Memory\n[SQLite + FTS5, WAL]" as db
@@ -18,6 +18,8 @@ package "ELYSIA (Windows PC)" {
 
 cloud "Anthropic API\n(Pro subscription)" as anthropic
 cloud "Fish Audio\n(TTS + ASR)" as fish
+cloud "Nous Portal\n(backup brain, OpenAI-compatible)" as nous
+cloud "DuckDuckGo\n(HTML results, no key)" as ddg
 component "Windows apps" as apps
 
 owner --> core : microphone audio
@@ -34,5 +36,9 @@ core --> db : profile summary, conversation log (SQL)
 core --> fish : speech audio → text, text → speech\n(HTTPS / WebSocket)
 core --> cfg : read
 mcp --> cfg : read allowlist
-core --> sec : read Fish API key
+core --> sec : read Fish, Nous keys
+core --> nous : chat + tool calls when Claude is down\n(HTTPS, streamed)
+core --> ddg : web search for the backup (HTTPS)
+core --> apps : backup's tool calls via ToolBox (allowlist)
+core --> db : backup's remember / recall (SQL)
 @enduml

@@ -10,6 +10,8 @@ skinparam rectangle {
 actor "Owner" as owner
 rectangle "ELYSIA\n(desktop assistant on Windows)" as elysia #D9CAFF
 cloud "Anthropic\n(Claude, via Claude Code\non Pro subscription)" as anthropic
+cloud "Nous Portal\n(backup brain, used only\nwhen Claude is down)" as nous
+cloud "DuckDuckGo\n(backup's web search)" as ddg
 cloud "Fish Audio\n(text-to-speech,\nspeech-to-text)" as fish
 cloud "Web\n(search results, pages)" as web
 rectangle "Windows apps\n(Spotify, WhatsApp, browser…)" as apps
@@ -20,6 +22,8 @@ elysia --> anthropic : prompts, tool results (HTTPS, via Claude Code)
 elysia --> fish : command audio / reply text (HTTPS, WebSocket)
 anthropic ..> web : web search / fetch (on Claude's side)
 elysia --> apps : open / close (allowlisted)
+elysia --> nous : prompts, recent turns, tool results (HTTPS)
+elysia --> ddg : search queries (HTTPS)
 
 legend right
   Solid arrow: ELYSIA sends or receives.

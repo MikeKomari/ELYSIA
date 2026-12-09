@@ -15,6 +15,8 @@ flowchart LR
     apps[Windows apps]
   end
   anthropic[(Anthropic<br/>Claude Pro)]
+  nous[(Nous Portal<br/>backup brain)]
+  ddg[(DuckDuckGo)]
   fish[(Fish Audio<br/>speech in / out)]
 
   owner -- voice, hotkey, click --> core
@@ -26,6 +28,8 @@ flowchart LR
   mcp -- open / close --> apps
   mcp -- facts --> db
   core -- "audio / text (HTTPS)" --> fish
+  core -. "if Claude is down (HTTPS)" .-> nous
+  core -. "backup's web search (HTTPS)" .-> ddg
 ```
 Detailed PlantUML sources live in [`docs/architecture/`](docs/architecture/).
 
@@ -37,6 +41,12 @@ cd core
 py -3.12 -m venv .venv
 .venv\Scripts\pip install -e ".[dev]"
 .venv\Scripts\python -m elysia --dev
+```
+
+Optional backup brain, used automatically when Claude Code is down or over its limit ([ADR 0012](docs/adr/0012-backup-brain-with-automatic-failover.md)). Store the Nous key once; the command asks for it without showing it. Web search on the backup uses DuckDuckGo and needs no key:
+
+```
+.venv\Scripts\python -m elysia.secrets set nous_api_key
 ```
 
 It prints a link to the signet page, connected live. Type in the terminal or the HUD's text box.
@@ -74,6 +84,6 @@ ELYSIA is not affiliated with or endorsed by HoYoverse. The characters and their
 
 ## Status
 - **Done:** design docs; signet prototype (1.8 s line-draw boot, endless idle loop, all states, compact and HUD modes, subtitles, task list); emblem tracer.
-- **Built (phase 1a, steps 1–3):** core skeleton, settings, JSON logs, SQLite memory, UI bridge (WebSocket contract), Claude Code session (locked down, crash-resume), tools MCP server, fast path, typed turns. 31 tests.
+- **Built (phase 1a, steps 1–3):** core skeleton, settings, JSON logs, SQLite memory, UI bridge (WebSocket contract), Claude Code session (locked down, crash-resume), tools MCP server, fast path, typed turns; backup brain on Nous Portal with automatic failover, DuckDuckGo web search, keys in Windows Credential Manager. 44 tests.
 - **Next:** step 4, voice (Fish Audio speech in/out, wake word, hotkey); then step 5, the Tauri window.
 - **Later:** phase 2, the 3D figurine.

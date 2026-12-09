@@ -19,6 +19,11 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pytest
 .venv\Scripts\python -m elysia --dev
 ```
+Optional, for the backup brain ([ADR 0012](adr/0012-backup-brain-with-automatic-failover.md)). The command asks for the key without showing it and stores it in Windows Credential Manager:
+```
+.venv\Scripts\python -m elysia.secrets set nous_api_key
+.venv\Scripts\python -m elysia.secrets check
+```
 `--dev` prints a link to the signet page connected to the core. Type in the terminal or in the HUD's text box. Settings and the app list are created in `%LOCALAPPDATA%\ELYSIA` on first run.
 
 ## Deploy
@@ -37,7 +42,7 @@ py -3.12 -m venv .venv
 ## Usage limit reached
 - **Symptom:** "I've hit my usage limit."
 - **Check:** run `claude` and type `/status` to see when the usage window resets.
-- **Fix:** wait for the reset. Fast-path app commands keep working meanwhile.
+- **Fix:** with a Nous key set, nothing: the backup answers until the reset. Without one, wait for the reset; fast-path app commands keep working meanwhile.
 - **Escalate to:** consider a higher plan if this happens most days (track in the turn log).
 
 ## Claude Code crash loop
@@ -87,3 +92,10 @@ py -3.12 -m venv .venv
 ## Add an app
 - **Symptom:** "I can't open that yet."
 - **Fix:** add an entry to `apps.yaml` (planned format: `name`, `aliases`, `launch` as a path or URI such as `spotify:`, `process` for closing). Restart ELYSIA or say "Elysia, reload apps".
+
+## Backup brain failure
+- **Symptom:** "Switching to my backup." followed by "Something went wrong on my side.", or answers saying search is busy or unavailable.
+- **Check:** `python -m elysia.secrets check` shows which keys are set. In today's log, look for `primary brain unavailable` (why Claude was skipped) and the backup's HTTP status.
+- **Fix:** 401/403: set the key again with `python -m elysia.secrets set nous_api_key`. 429: check the balance and limits in the Nous Portal dashboard. Search says "busy" or "unavailable": DuckDuckGo is rate-limiting or changed its page; wait a few minutes, then `pip install -U ddgs`. Model gone: change `backup_model` in `settings.yaml`.
+- **Roll back if the fix fails:** set `brain: claude` in `settings.yaml` to turn the backup off.
+- **Escalate to:** Nous Portal support; for search, the `ddgs` project's issue tracker.

@@ -1,9 +1,9 @@
 # ELYSIA — Technical design
 
 ## Overview
-ELYSIA runs as two small programs on a Windows PC. The **core**, written in Python, handles the microphone, wake word, speech services, conversation and actions. The **signet UI**, a Tauri window, draws the animated emblem, subtitles and task list. The thinking is done by **Claude Code**, running in the background on the owner's Claude Pro subscription. Claude can only act through a short list of safe tools that ELYSIA provides: open or close an app, control media, open a link, or remember something. Fish Audio turns her replies into speech.
+ELYSIA runs as two small programs on a Windows PC. The **core**, written in Python, handles the microphone, wake word, speech services, conversation and actions. The **signet UI**, a Tauri window, draws the animated emblem, subtitles and task list. The thinking is done by **Claude Code**, running in the background on the owner's Claude Pro subscription. If Claude Code can't answer, a **backup brain** on Nous Portal takes over automatically ([ADR 0012](adr/0012-backup-brain-with-automatic-failover.md)). Claude can only act through a short list of safe tools that ELYSIA provides: open or close an app, control media, open a link, or remember something. Fish Audio turns her replies into speech.
 
-Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, UI bridge, Claude Code session, tools MCP server, text turns, signet prototype wired to the core. Not built yet: voice (wake word, speech-to-text, Fish Audio), Tauri shell.
+Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, UI bridge, Claude Code session, tools MCP server, backup brain with failover, DuckDuckGo web search, key storage, text turns, signet prototype wired to the core. Not built yet: voice (wake word, speech-to-text, Fish Audio), Tauri shell.
 
 ## Scope and non-goals
 - **In scope:** everything in [PRD §Scope](PRD.md#scope), phase 1.
@@ -11,7 +11,7 @@ Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, U
 
 ## Architecture
 - **L0** ([`architecture/L0-context.puml`](architecture/L0-context.puml)): the owner talks to ELYSIA. ELYSIA uses Anthropic (through Claude Code), Fish Audio and the web, and opens or closes Windows apps.
-- **L1** ([`architecture/L1-containers.puml`](architecture/L1-containers.puml)): five local parts (signet UI, core, Claude Code CLI, tools MCP server, SQLite memory), plus config and secrets. Only the core talks to Fish Audio; only Claude Code talks to Anthropic.
+- **L1** ([`architecture/L1-containers.puml`](architecture/L1-containers.puml)): five local parts (signet UI, core, Claude Code CLI, tools MCP server, SQLite memory), plus config and secrets. Only the core talks to Fish Audio, Nous Portal and DuckDuckGo; only Claude Code talks to Anthropic.
 
 ## Components
 | Name | Responsibility | Tech | Path in repo |
@@ -22,7 +22,12 @@ Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, U
 | Core · wake | Wake word "Elysia"/"Ely"; global hotkey `Win+Alt+E` (fallback `Ctrl+Shift+Alt+E`) | openWakeWord (ONNX), Win32 `RegisterHotKey` | `core/elysia/wake/` (planned) |
 | Core · speech | End-of-speech detection; speech-to-text; streaming text-to-speech | Silero VAD or WebRTC VAD; Fish Audio ASR/TTS; Edge-TTS fallback | `core/elysia/speech/` (planned) |
 | Core · orchestrator | Turn loop: fast-path intents, Claude turns, signet state/subtitles/tasks, sentence chunking for speech | Python `asyncio` | `core/elysia/orchestrator/`, `core/elysia/speech/chunker.py` |
-| Core · brain | Starts and supervises the Claude Code process; parses the stream-json events | `asyncio.subprocess` | `core/elysia/brain/` |
+| Core · brain | Starts and supervises the Claude Code process; parses the stream-json events | `asyncio.subprocess` | `core/elysia/brain/session.py`, `events.py` |
+| Core · backup brain | OpenAI-compatible chat with streaming and a tool loop (max 6 rounds); used when Claude can't answer | `httpx`, Nous Portal | `core/elysia/brain/api_brain.py` |
+| Core · failover | Claude first; switches to the backup if Claude fails before speaking; retries Claude after the cooldown or usage reset | Python | `core/elysia/brain/failover.py` |
+| ToolBox | The one list of allowed tools, shared by both brains; validates arguments, never raises, logs each call | Python | `core/elysia/actions/toolbox.py` |
+| Web search | DuckDuckGo results page via the `ddgs` library, DuckDuckGo backend only, no key; backup brain only (Claude has its own) | `ddgs` | `core/elysia/actions/websearch.py` |
+| Secrets | API keys in Windows Credential Manager; `ELYSIA_<NAME>` env override; set/check CLI | `keyring` | `core/elysia/secrets.py` |
 | Core · UI bridge | WebSocket server on 127.0.0.1 with a per-launch token | `websockets` | `core/elysia/ui_bridge/` |
 | Tools MCP server | Allowlisted tools (see [ADR 0007](adr/0007-allowlisted-actions-only.md)) | Python MCP SDK 2.x (`MCPServer`), stdio | `core/elysia/tools_mcp/`, actions in `core/elysia/actions/` |
 | Settings | `settings.yaml`, `apps.yaml` in the data folder; defaults copied on first run | PyYAML | `core/elysia/config.py`, `core/elysia/defaults/` |
@@ -53,6 +58,8 @@ The formal contract is [`api/ui-events.asyncapi.yaml`](api/ui-events.asyncapi.ya
 
 **2. Claude Code ↔ Tools MCP server** (MCP over stdio). Tools: `open_app(name)`, `close_app(name)`, `media_control(action, value?)`, `open_url(url)`, `remember(kind, content)`, `recall(query, limit≤5)`, `forget(memory_id)`. Each returns `{ok, message}` and is logged. `open_app` and `close_app` match `name` against `apps.yaml` only.
 
+**3. Backup brain ↔ Nous Portal** (HTTPS, OpenAI-compatible `POST /v1/chat/completions`, streamed). The same tools as above, sent as function schemas, plus `web_search(query)` (DuckDuckGo). ELYSIA runs the tools itself through the `ToolBox`; a name not on the list gets `{ok: false}` back.
+
 ## Key flows
 - One voice turn: [`architecture/seq-voice-turn.puml`](architecture/seq-voice-turn.puml)
 - Start-up and health checks: [`architecture/seq-boot.puml`](architecture/seq-boot.puml)
@@ -61,6 +68,7 @@ Notes on the flows:
 - **Fast path.** Simple "open/close <app>" commands that exactly match `apps.yaml` skip Claude entirely: lower latency, no subscription use.
 - **Streaming.** Claude's text is split into sentences as it arrives. Each sentence goes to Fish Audio immediately, and its audio plays as soon as it returns.
 - **Task list.** Built from Claude Code's `tool_use` events and its to-do updates in the event stream. No extra protocol is needed.
+- **Failover.** If Claude fails before saying anything (can't start, error, hang, usage limit), ELYSIA says "Switching to my backup." and the backup answers the same request, primed with the last 10 turns. Claude is tried again after 10 minutes, or when its usage window resets. Setting `brain` picks `auto` (default), `claude` or `backup`.
 - **Session.** One Claude Code process per conversation. A conversation ends after `OPEN QUESTION: idle timeout, suggest 10 min`. A new conversation can resume context with `--resume <session_id>` if the owner says "continue where we left off".
 
 ## Persona
@@ -85,7 +93,8 @@ Added to Claude Code with `--append-system-prompt`:
 Claude Code runs with `--permission-mode dontAsk` (any tool not allowlisted is denied without asking) and `--allowedTools mcp__elysia WebSearch WebFetch TodoWrite ToolSearch`. TodoWrite feeds the task list; ToolSearch only loads tool definitions. Neither touches the PC. Verified against the real CLI: requests to delete files or run commands were refused with no tool available, and only ELYSIA's tools were called.
 
 - **No destructive tools:** [ADR 0007](adr/0007-allowlisted-actions-only.md). This is the main defence against prompt injection from web pages.
-- **Secrets:** the Fish Audio key lives in Windows Credential Manager (via `keyring`), never in files or logs. Claude Code manages its own sign-in.
+- **Secrets:** the Fish Audio and Nous Portal keys live in Windows Credential Manager (via `keyring`), never in files or logs. `python -m elysia.secrets check` reports only whether a key is set. Claude Code manages its own sign-in.
+- **Backup brain:** has no tools of its own. It can only ask ELYSIA to run a `ToolBox` tool, and the `ToolBox` rejects unknown tools and unexpected arguments. Verified live: asked to delete files or send a WhatsApp, it refused and called nothing. While it is in use, requests and the last 10 turns go to Nous Portal ([ADR 0012](adr/0012-backup-brain-with-automatic-failover.md)).
 - **Audio privacy:** no audio leaves the PC before the wake word or hotkey. A mic-mute toggle is shown on the signet (R-16).
 - **Local interfaces:** the UI WebSocket binds to 127.0.0.1 only, with a per-launch random token and an Origin check.
 - **Memory:** local only. "Forget" soft-deletes and excludes the memory from recall; a hard purge is available from the settings file.
@@ -94,10 +103,11 @@ Claude Code runs with `--permission-mode dontAsk` (any tool not allowlisted is d
 ## Observability
 - **Exists:** JSON-lines logs at `%LOCALAPPDATA%\ELYSIA\logs\elysia-YYYY-MM-DD.jsonl` (core) and `elysia-tools-YYYY-MM-DD.jsonl` (tools server, one line per tool call). A `turn` event per turn records the path (fast or brain), latency and length. `turn.latency_ms` is stored in SQLite. Each Claude turn logs its duration and Claude's peak RSS.
 - **Exists:** usage warnings from Claude Code's `rate_limit_event` (5-hour utilisation) are logged.
+- **Exists:** each switch to the backup is logged with the reason and when Claude will be retried; each `ToolBox` call is logged as a `tool call` event.
 - **Planned:** health shown on the signet (error state plus reason) for voice failures; per-stage timings once voice exists.
 
 ## Deployment and environments
-One environment: the owner's PC. Planned install: Python package (`uv`/`pip`) for the core plus a Tauri installer for the UI, started at Windows sign-in. Requires Claude Code installed and signed in. `OPEN QUESTION: packaging — single installer vs. two steps`.
+One environment: the owner's PC. Planned install: Python package (`uv`/`pip`) for the core plus a Tauri installer for the UI, started at Windows sign-in. Requires Claude Code installed and signed in, or a Nous Portal key with `brain: backup`. `OPEN QUESTION: packaging — single installer vs. two steps`.
 
 ## Rollback
 Keep the previous release folder. Roll back by pointing the start-up shortcut at it. The SQLite schema is versioned (`PRAGMA user_version`); migrations only add columns and tables, so an older build can still read the file.
