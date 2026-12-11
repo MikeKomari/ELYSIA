@@ -17,7 +17,8 @@ package "ELYSIA (Windows PC)" {
 }
 
 cloud "Anthropic API\n(Pro subscription)" as anthropic
-cloud "Fish Audio\n(TTS + ASR)" as fish
+cloud "Edge-TTS\n(her voice; Fish Audio\noptional, paid key)" as tts
+cloud "Hugging Face\n(Whisper model,\nfirst run only)" as hf
 cloud "Nous Portal\n(backup brain, OpenAI-compatible)" as nous
 cloud "DuckDuckGo\n(HTML results, no key)" as ddg
 component "Windows apps" as apps
@@ -25,7 +26,7 @@ component "Windows apps" as apps
 owner --> core : microphone audio
 core --> owner : speaker audio
 owner --> ui : click, double-click, hotkey
-ui <--> core : events: state, level, subtitle, task, mode\n(WebSocket 127.0.0.1, per-launch token)
+ui <--> core : events: state, level, subtitle, task, mode, settings\n(WebSocket 127.0.0.1, per-launch token)
 core <--> cc : user turns in / JSON events out\n(stdin / stdout, stream-json)
 cc --> anthropic : HTTPS
 cc --> mcp : tool calls (MCP over stdio)
@@ -33,8 +34,9 @@ mcp --> apps : launch / WM_CLOSE (allowlist)
 core --> apps : fast-path open/close (allowlist)
 mcp --> db : read / write facts (SQL)
 core --> db : profile summary, conversation log (SQL)
-core --> fish : speech audio → text, text → speech\n(HTTPS / WebSocket)
-core --> cfg : read
+core --> tts : reply text → speech\n(HTTPS / WebSocket)
+core --> hf : download speech-to-text model once (HTTPS)
+core --> cfg : read; settings panel saves allowlisted values
 mcp --> cfg : read allowlist
 core --> sec : read Fish, Nous keys
 core --> nous : chat + tool calls when Claude is down\n(HTTPS, streamed)

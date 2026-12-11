@@ -12,14 +12,16 @@ rectangle "ELYSIA\n(desktop assistant on Windows)" as elysia #D9CAFF
 cloud "Anthropic\n(Claude, via Claude Code\non Pro subscription)" as anthropic
 cloud "Nous Portal\n(backup brain, used only\nwhen Claude is down)" as nous
 cloud "DuckDuckGo\n(backup's web search)" as ddg
-cloud "Fish Audio\n(text-to-speech,\nspeech-to-text)" as fish
+cloud "Edge-TTS\n(Microsoft, her voice;\nFish Audio optional)" as tts
+cloud "Hugging Face\n(one-time Whisper\nmodel download)" as hf
 cloud "Web\n(search results, pages)" as web
 rectangle "Windows apps\n(Spotify, WhatsApp, browser…)" as apps
 
-owner --> elysia : voice ("Elysia…"), hotkey, click
+owner --> elysia : voice after hotkey or click (push to talk), typing
 elysia --> owner : spoken reply, subtitles, task list
 elysia --> anthropic : prompts, tool results (HTTPS, via Claude Code)
-elysia --> fish : command audio / reply text (HTTPS, WebSocket)
+elysia --> tts : reply text (HTTPS, WebSocket)
+elysia --> hf : model download, first run only (HTTPS)
 anthropic ..> web : web search / fetch (on Claude's side)
 elysia --> apps : open / close (allowlisted)
 elysia --> nous : prompts, recent turns, tool results (HTTPS)

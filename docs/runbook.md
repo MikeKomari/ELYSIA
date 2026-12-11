@@ -15,7 +15,7 @@ From the repo, on Windows PowerShell:
 ```
 cd core
 py -3.12 -m venv .venv
-.venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\python -m pip install -e ".[dev,voice]"
 .venv\Scripts\python -m pytest
 .venv\Scripts\python -m elysia --dev
 ```
@@ -64,7 +64,15 @@ Add `--max-texture 1024` to use about a quarter of the texture memory. Then run 
 - **Fix:** update Claude Code; if the stream format changed, pin the last working version in `settings.yaml`.
 - **Roll back if the fix fails:** reinstall the previous Claude Code version.
 
+## Voice problems
+- **She can't hear me (first run):** local Whisper downloads its model (~145 MB for `base.en`) from huggingface.co on first use. Check the log for `whisper model … loaded`. If it failed, check the network and restart ELYSIA. Installed? `python -c "import faster_whisper"`; if not, `python -m pip install -e ".[voice]"` in `core`.
+- **Hearing is slow:** open SETTINGS (`,`) and set Whisper size to Tiny, then restart ELYSIA.
+- **No voice, subtitles only:** Edge-TTS needs internet and may have changed. Update it: `python -m pip install -U edge-tts`. Try another Edge voice in SETTINGS.
+- **Microphone icon always on:** SETTINGS → Microphone → Push to talk, then restart. Wake word mode keeps the microphone open by design.
+- **Settings didn't apply:** they apply when ELYSIA restarts. The panel says "Restart ELYSIA to apply."
+
 ## Fish Audio failure
+- Only if `tts_provider: fish` or `stt_provider: fish` (paid key).
 - **Symptom:** robotic fallback voice or subtitles only; "Voice key missing."
 - **Check:** `Test-NetConnection api.fish.audio -Port 443`; check the Fish Audio status page and account balance.
 - **Fix:** if the key changed, store the new one: `python -m elysia.secrets set fish_api_key`. Restart ELYSIA.

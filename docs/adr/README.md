@@ -16,3 +16,5 @@
 | [0012](0012-backup-brain-with-automatic-failover.md) | Backup brain on Nous Portal, with automatic failover | Accepted | 2026-12-07 |
 | [0013](0013-character-theme-pack-stays-local.md) | Character theme pack, imported locally, never committed | Accepted | 2026-12-09 |
 | [0014](0014-mmd-figurine-replaces-signet-in-hud.md) | MMD figurine, loaded locally, replaces the signet in the HUD | Proposed | 2026-12-09 |
+| [0015](0015-edge-tts-default-voice.md) | Edge-TTS as the default voice, Fish Audio optional, Kokoro next | Proposed | 2026-12-10 |
+| [0016](0016-local-whisper-speech-to-text.md) | Local Whisper speech-to-text; push to talk by default | Proposed | 2026-12-10 |

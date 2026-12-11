@@ -30,7 +30,7 @@ Everyday computer tasks (opening apps, quick look-ups, "what's the news") mean s
 | R-01 | Start listening on the wake word "Elysia" or "Ely", detected on the PC. | Must |
 | R-02 | Start listening on a global hotkey (`Win+Alt+E`, fallback `Ctrl+Shift+Alt+E`, see [ADR 0005](adr/0005-openwakeword-for-wake-word.md)) or a click on the signet. | Must |
 | R-03 | After a reply, keep listening for a few seconds for a follow-up without the wake word. | Must |
-| R-04 | Reply by voice (Fish Audio), with the first sound streamed as soon as the first sentence is ready. | Must |
+| R-04 | Reply by voice (Edge-TTS by default, Fish Audio optional: proposed [ADR 0015](adr/0015-edge-tts-default-voice.md)), with the first sound streamed as soon as the first sentence is ready. | Must |
 | R-05 | Default reply style: calm, composed, at most 2 sentences unless asked for more, no lists or markdown read aloud. | Must |
 | R-06 | Search the web and summarise results aloud. | Must |
 | R-07 | Open and close apps listed in `apps.yaml`; closing asks the app to close normally, never force-kills. | Must |
@@ -43,7 +43,7 @@ Everyday computer tasks (opening apps, quick look-ups, "what's the news") mean s
 | R-14 | Typed input box in the HUD for quiet places. | Should |
 | R-15 | Media control: play/pause/next/volume. | Should |
 | R-16 | Mic mute toggle with a visible indicator on the signet. | Should |
-| R-17 | Fall back to Edge-TTS, then subtitles only, when Fish Audio fails. | Should |
+| R-17 | Fall back to Edge-TTS, then subtitles only, when the voice service fails. | Should |
 | R-18 | "Brief me": weather, headlines and (if an MCP is added) calendar in one short spoken summary. | Could |
 | R-19 | "Summarise what I copied": read the clipboard text and summarise it. | Could |
 | R-20 | 3D figurine beside the signet (phase 2). | Could |

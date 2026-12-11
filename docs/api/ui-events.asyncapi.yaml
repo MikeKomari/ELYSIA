@@ -41,6 +41,9 @@ channels:
       subtitle: { $ref: '#/components/messages/subtitle' }
       task: { $ref: '#/components/messages/task' }
       mode: { $ref: '#/components/messages/mode' }
+      settings: { $ref: '#/components/messages/settings' }
+      getSettings: { $ref: '#/components/messages/getSettings' }
+      setSettings: { $ref: '#/components/messages/setSettings' }
       activate: { $ref: '#/components/messages/activate' }
       cancel: { $ref: '#/components/messages/cancel' }
       setMode: { $ref: '#/components/messages/setMode' }
@@ -57,6 +60,7 @@ operations:
       - $ref: '#/channels/events/messages/subtitle'
       - $ref: '#/channels/events/messages/task'
       - $ref: '#/channels/events/messages/mode'
+      - $ref: '#/channels/events/messages/settings'
   coreReceivesFromUi:
     action: receive
     channel: { $ref: '#/channels/events' }
@@ -66,6 +70,8 @@ operations:
       - $ref: '#/channels/events/messages/cancel'
       - $ref: '#/channels/events/messages/setMode'
       - $ref: '#/channels/events/messages/textInput'
+      - $ref: '#/channels/events/messages/getSettings'
+      - $ref: '#/channels/events/messages/setSettings'
 
 components:
   schemas:
@@ -189,3 +195,42 @@ components:
             properties:
               type: { const: text_input }
               text: { type: string, minLength: 1, maxLength: 2000 }
+    settings:
+      name: settings
+      summary: |
+        Settings as saved in settings.yaml, sent on connect, after get_settings and after every save.
+        Only allowlisted settings appear. Keys are reported as stored or not, never their values.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [values, choices, keys, speech_out, restart_required, saved]
+            properties:
+              type: { const: settings }
+              values: { type: object, description: 'Saved value per setting, e.g. {"mic_mode": "push_to_talk"}.' }
+              choices: { type: object, description: 'Allowed values per setting (arrays).' }
+              keys: { type: object, additionalProperties: { type: boolean }, description: 'nous, fish, groq: stored or not.' }
+              speech_out: { type: boolean, description: 'The core can speak aloud (false = subtitles only).' }
+              restart_required: { type: boolean, description: 'Saved values differ from the running ones.' }
+              saved: { type: boolean, description: 'This message answers a successful set_settings.' }
+              error: { type: string, maxLength: 200, description: 'Why the last set_settings was refused.' }
+    getSettings:
+      name: get_settings
+      summary: The settings panel opened; the core answers with `settings`.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            properties:
+              type: { const: get_settings }
+    setSettings:
+      name: set_settings
+      summary: Save changed settings. Unknown settings or values are refused as a whole; nothing is written.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [values]
+            properties:
+              type: { const: set_settings }
+              values: { type: object, minProperties: 1, maxProperties: 10 }
