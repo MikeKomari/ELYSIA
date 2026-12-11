@@ -19,7 +19,8 @@ from .actions.toolbox import ToolBox
 from .brain.api_brain import ApiBrain
 from .brain.failover import FailoverBrain
 from .brain.session import ClaudeSession, write_mcp_config
-from .secrets import get_secret
+from .secrets import KNOWN, get_secret
+from .settings_store import SettingsService
 from .memory.store import MemoryStore
 from .orchestrator.core import Orchestrator
 from .ui_bridge.server import UiBridge
@@ -64,8 +65,18 @@ async def run(dev: bool) -> None:
     if voice.loop:
         orch.on_activate = voice.loop.activate
         hotkey = GlobalHotkey([settings.hotkey, settings.hotkey_fallback], voice.loop.activate)
-    bridge.on_inbound = orch.on_ui
+    settings_svc = SettingsService(paths.data_dir() / "settings.yaml", settings, bridge.show_settings,
+                                   key_status=lambda: {k.removesuffix("_api_key"): bool(get_secret(k)) for k in KNOWN},
+                                   speech_out=voice.speaker is not None)
+
+    async def route(msg):
+        if msg["type"] in ("get_settings", "set_settings"):
+            await settings_svc.handle(msg)
+        else:
+            await orch.on_ui(msg)
+    bridge.on_inbound = route
     await bridge.start()
+    await settings_svc.publish()
 
     print(console.banner(), flush=True)
     if dev:

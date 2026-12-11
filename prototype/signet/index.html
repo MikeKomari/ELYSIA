@@ -18,7 +18,7 @@
   - Two display modes: compact (floating orb) and HUD (full-screen overlay).
   - States: boot -> idle (infinite loop) -> listening -> thinking -> speaking -> error.
   Keyboard: 1 idle · 2 listening · 3 thinking · 4 speaking · 5 error · B replay boot
-            F toggle compact/HUD · S run demo conversation · D toggle this dev panel · M model / lite mode
+            F toggle compact/HUD · S run demo conversation · D toggle this dev panel · M model / lite mode · , settings
 -->
 <style>
   :root {
@@ -378,6 +378,31 @@
   #liteBtn:hover { color: var(--text); border-color: var(--lav); }
   #liteBtn:focus-visible { outline: 2px solid var(--lav); outline-offset: 2px; }
   #liteBtn[aria-pressed="true"] { color: var(--lav-hi); }
+  #setBtn { position: fixed; right: 262px; top: 58px; z-index: 6; display: none;
+    font: 600 11px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: .2em; color: var(--muted);
+    background: rgba(20,13,38,.6); border: 1px solid rgba(183,156,255,.3); border-radius: 999px; padding: 7px 12px; cursor: pointer; }
+  body.hud #setBtn { display: block; }
+  #setBtn:hover, #setBtn[aria-expanded="true"] { color: var(--text); border-color: var(--lav); }
+  #setBtn:focus-visible { outline: 2px solid var(--lav); outline-offset: 2px; }
+  #settings { position: fixed; right: 96px; top: 96px; z-index: 7; width: 372px; padding: 18px 20px 16px;
+    background: rgba(18,12,29,.94); border: 1px solid rgba(183,156,255,.28); border-radius: 14px;
+    box-shadow: 0 18px 50px rgba(0,0,0,.45); color: var(--text); font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+  #settings[hidden] { display: none; }
+  #settings h2 { margin: 0 0 12px; font: 600 11px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: .24em; color: var(--lav); }
+  #settings label { display: grid; grid-template-columns: 112px 1fr; align-items: center; gap: 10px; margin: 8px 0; color: var(--muted); }
+  #settings select { width: 100%; padding: 5px 8px; color: var(--text); background: rgba(255,255,255,.04);
+    border: 1px solid rgba(183,156,255,.25); border-radius: 8px; font: inherit; }
+  #settings select:focus-visible { outline: 2px solid var(--lav); outline-offset: 1px; }
+  #settings option { background: #1b1329; }
+  #setKeys { margin: 12px 0 4px; font-size: 12px; color: var(--muted); }
+  #setKeys b { font-weight: 600; } #setKeys .ok { color: #9fd6b4; } #setKeys .no { color: #d6a0a8; }
+  #setStatus { min-height: 18px; margin: 6px 0 10px; font-size: 12px; color: var(--lav-hi); }
+  #setStatus.err { color: #e0a3ae; }
+  #settings .row { display: flex; gap: 8px; justify-content: flex-end; }
+  #settings button { font: 600 11px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: .14em; padding: 8px 12px;
+    border-radius: 999px; cursor: pointer; color: var(--text); background: rgba(255,255,255,.04); border: 1px solid rgba(183,156,255,.3); }
+  #settings button.primary { background: rgba(165,150,214,.22); border-color: var(--lav); }
+  #settings button:disabled { opacity: .45; cursor: default; }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
@@ -395,6 +420,15 @@
 <div id="figure" aria-hidden="true"></div>
 <button id="liteBtn" type="button" aria-pressed="false"
         title="Lite mode unloads the 3D model and decorative effects to save power (M)">FULL MODE · M</button>
+
+<button id="setBtn" type="button" aria-expanded="false" aria-controls="settings" title="Settings (,)">SETTINGS</button>
+<section id="settings" role="dialog" aria-label="Settings" hidden>
+  <h2>SETTINGS</h2>
+  <div id="setRows"></div>
+  <div id="setKeys"></div>
+  <div id="setStatus" role="status"></div>
+  <div class="row"><button type="button" id="setClose">CLOSE</button><button type="button" id="setSave" class="primary">SAVE</button></div>
+</section>
 
 <div id="status" aria-hidden="true">
   <span><i class="dot"></i><i class="ticon" id="stateIcon"></i><b>ELYSIA</b> &nbsp;·&nbsp; <span id="stateLabel">BOOT</span></span>
@@ -733,6 +767,60 @@
   liteBtn.addEventListener("click", toggleLite);
   applyLite();
 
+  /* ---------------- settings panel: saved to settings.yaml by the core, applied on restart ---------------- */
+  const SET_LABELS = { mic_mode: "Microphone", stt_provider: "Hearing", whisper_model: "Whisper size", voice: "Voice",
+                       tts_provider: "Voice service", edge_voice: "Edge voice", brain: "Brain" };
+  const SET_NICE = { push_to_talk: "Push to talk (hotkey, click)", wake_word: "Wake word (always on)",
+                     whisper: "Whisper (local, free)", fish: "Fish Audio (paid key)", groq: "Groq (free key)", edge: "Edge (free)",
+                     auto: "Auto (Claude, then backup)", claude: "Claude only", backup: "Backup only",
+                     "tiny.en": "Tiny (fastest)", "base.en": "Base (recommended)", "small.en": "Small (most accurate)",
+                     tiny: "Tiny, any language", base: "Base, any language", small: "Small, any language",
+                     true: "On", false: "Off (typing only)" };
+  const setPanel = $("#settings"), setBtn = $("#setBtn"), setStatus = $("#setStatus");
+  let settingsMsg = null;
+  function setNote(text, err = false) { setStatus.textContent = text; setStatus.classList.toggle("err", err); }
+  function renderSettings() {
+    const rows = $("#setRows"); rows.textContent = "";
+    if (!settingsMsg) {
+      setNote(LIVE ? "Loading…" : "Connect to the core to change settings: run python -m elysia --dev and open its link.");
+      $("#setSave").disabled = true; $("#setKeys").textContent = ""; return;
+    }
+    $("#setSave").disabled = false;
+    for (const key of Object.keys(SET_LABELS)) {
+      if (!(key in settingsMsg.choices)) continue;
+      const label = document.createElement("label"), span = document.createElement("span"), sel = document.createElement("select");
+      span.textContent = SET_LABELS[key]; sel.name = key;
+      for (const v of settingsMsg.choices[key]) {
+        const o = document.createElement("option"); o.value = JSON.stringify(v); o.textContent = SET_NICE[v] ?? v;
+        o.selected = v === settingsMsg.values[key]; sel.appendChild(o);
+      }
+      label.append(span, sel); rows.appendChild(label);
+    }
+    const keys = $("#setKeys"); keys.textContent = "Keys: ";
+    for (const [k, ok] of Object.entries(settingsMsg.keys || {})) {
+      const b = document.createElement("b"); b.className = ok ? "ok" : "no"; b.textContent = `${k} ${ok ? "✓" : "–"}`;
+      keys.append(b, document.createTextNode("  "));
+    }
+    if (settingsMsg.error) setNote(settingsMsg.error, true);
+    else if (settingsMsg.restart_required) setNote((settingsMsg.saved ? "Saved. " : "") + "Restart ELYSIA to apply.");
+    else setNote(settingsMsg.saved ? "Saved." : "");
+  }
+  function toggleSettings(open = setPanel.hidden) {
+    setPanel.hidden = !open; setBtn.setAttribute("aria-expanded", String(open));
+    if (open) { if (LIVE) send("get_settings"); renderSettings(); setPanel.querySelector("select, button")?.focus(); }
+  }
+  setBtn.addEventListener("click", () => toggleSettings());
+  $("#setClose").addEventListener("click", () => toggleSettings(false));
+  $("#setSave").addEventListener("click", () => {
+    const changed = {};
+    for (const sel of setPanel.querySelectorAll("select")) {
+      const v = JSON.parse(sel.value);
+      if (v !== settingsMsg.values[sel.name]) changed[sel.name] = v;
+    }
+    if (!Object.keys(changed).length) return setNote("Nothing changed.");
+    setNote("Saving…"); send("set_settings", { values: changed });
+  });
+
   /* ---------------- wiring ---------------- */
   document.querySelectorAll("#dev [data-st]").forEach(b => b.addEventListener("click", () => setState(b.dataset.st)));
   $("#bBoot").addEventListener("click", boot);
@@ -747,6 +835,9 @@
   stage.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); stage.click(); } });
   addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT") { if (e.key === "Escape" && LIVE) send("cancel"); return; }
+    if (e.key === "Escape" && !setPanel.hidden) return toggleSettings(false);
+    if (e.target.tagName === "SELECT") return;
+    if (e.key === ",") return toggleSettings();
     if (LIVE && e.key.toLowerCase() === "m") return toggleLite();
     if (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
     if (LIVE && e.key === "Escape") return send("cancel");
@@ -785,9 +876,16 @@
         if (m.state === "error" && m.reason) showSub("elysia", m.reason);
         if (m.state === "idle") setTimeout(() => { if (body.dataset.state === "idle") clearSubs(); }, 6000);
         break;
-      case "level": body.style.setProperty("--level", m.l); break;
-      case "subtitle": showSub(m.who, m.text); break;
+      case "level": body.style.setProperty("--level", m.l); if (m.l > .02) window.__elysiaLevelAt = performance.now(); break;
+      case "subtitle":
+        showSub(m.who, m.text);
+        dispatchEvent(new CustomEvent("elysia:subtitle", { detail: { who: m.who, text: m.text, turn: m.turn_id } }));
+        break;
       case "mode": setMode(m.mode); break;
+      case "settings":
+        settingsMsg = m; window.__elysiaSpeechOut = m.speech_out;
+        if (!setPanel.hidden) renderSettings();
+        break;
       case "task": {
         const t = tasks.find(x => x.id === m.task_id);
         if (t) { t.title = m.title; t.status = m.status; } else tasks.push({ id: m.task_id, title: m.title, status: m.status });

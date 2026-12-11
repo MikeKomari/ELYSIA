@@ -10,7 +10,8 @@ VERSION = 1
 STATES = ("boot", "idle", "listening", "thinking", "speaking", "error")
 MODES = ("compact", "hud")
 TASK_STATUSES = ("pending", "running", "done", "blocked")
-INBOUND_TYPES = ("activate", "cancel", "set_mode", "text_input")
+INBOUND_TYPES = ("activate", "cancel", "set_mode", "text_input", "get_settings", "set_settings")
+MAX_SETTING_CHANGES = 10
 MAX_INBOUND_BYTES = 8 * 1024
 MAX_TEXT = 2000
 
@@ -60,6 +61,15 @@ def mode(m: str) -> dict[str, Any]:
     return envelope("mode", mode=m)
 
 
+def settings(values: dict[str, Any], choices: dict[str, list[Any]], keys: dict[str, bool], speech_out: bool,
+             restart_required: bool, saved: bool = False, error: str | None = None) -> dict[str, Any]:
+    msg = envelope("settings", values=values, choices=choices, keys=keys, speech_out=bool(speech_out),
+                   restart_required=bool(restart_required), saved=bool(saved))
+    if error:
+        msg["error"] = error[:200]
+    return msg
+
+
 def parse_inbound(raw: str | bytes) -> dict[str, Any]:
     """Validate one message from the UI. Unknown types raise ProtocolError (caller logs and ignores)."""
     if isinstance(raw, bytes):
@@ -79,6 +89,10 @@ def parse_inbound(raw: str | bytes) -> dict[str, Any]:
         raise ProtocolError(f"unknown type {t!r}")
     if t == "set_mode" and msg.get("mode") not in MODES:
         raise ProtocolError("set_mode needs mode compact|hud")
+    if t == "set_settings":
+        values = msg.get("values")
+        if not isinstance(values, dict) or not 0 < len(values) <= MAX_SETTING_CHANGES:
+            raise ProtocolError(f"set_settings needs 1-{MAX_SETTING_CHANGES} values")
     if t == "text_input":
         text = msg.get("text")
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:

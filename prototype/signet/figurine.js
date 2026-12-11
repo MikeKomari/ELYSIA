@@ -18,6 +18,11 @@ const host = document.getElementById("figure");
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
+const smooth = (x) => x * x * (3 - 2 * x);
+// Gestures she plays at random (seconds). CHEEK: right-arm pose that brings her index finger to her cheek.
+const GESTURES = { wink: { dur: 1.1 }, cheek: { dur: 2.6 }, tilt: { dur: 1.8 }, nod: { dur: 1.0 }, sparkle: { dur: 1.4 } };
+// Found by a numeric search against her bones (finger tip to cheek, joints in natural ranges).
+const CHEEK = { arm: [-2, 1.29, -1.09], elbow: [-1.01, 2.39, -.69], wrist: [-.61, .38, .62], curl: 1.1 };
 const noise = (t, seed) => Math.sin(t * 1.3 + seed) * .5 + Math.sin(t * .71 + seed * 2.1) * .3 + Math.sin(t * 2.3 + seed * .7) * .2;
 
 let ammoPromise = null;
@@ -97,7 +102,8 @@ class Figure {
     const sk = this.mesh.skeleton, dict = this.mesh.morphTargetDictionary;
     const bone = (n) => sk.getBoneByName(n) || null;
     this.b = {};
-    for (const n of ["センター", "グルーブ", "上半身", "上半身2", "首", "頭", "両目", "左肩", "右肩", "左腕", "右腕", "左ひじ", "右ひじ", "左手首", "右手首"]) {
+    for (const n of ["センター", "グルーブ", "上半身", "上半身2", "首", "頭", "両目", "左肩", "右肩", "左腕", "右腕", "左ひじ", "右ひじ", "左手首", "右手首",
+                     "右人指１", "右人指２", "右人指３", "右中指１", "右中指２", "右中指３", "右薬指１", "右薬指２", "右薬指３", "右小指１", "右小指２", "右小指３", "右親指１", "右親指２"]) {
       const b = bone(n);
       if (b) this.b[n] = { bone: b, q: b.quaternion.clone(), p: b.position.clone() };
     }
@@ -105,12 +111,20 @@ class Figure {
     this.morph = {};                // current eased weights
     this.vowel = "あ"; this.nextVowel = 0; this.blinkAt = 1.5; this.blinkT = -1;
     this.look = { x: 0, y: 0 }; this.lean = 0; this.tilt = 0; this.upLook = 0; this.mouth = 0;
+    this.gesture = null; this.nextGesture = 4; this.talkUntil = 0; this.lastGesture = "";
     this._e = new THREE.Euler(); this._q = new THREE.Quaternion();
   }
 
   pose(name, x, y, z) {
     const r = this.b[name]; if (!r) return;
     this._q.setFromEuler(this._e.set(x, y, z, "YXZ"));
+    r.bone.quaternion.copy(r.q).multiply(this._q);
+  }
+
+  poseMix(name, a, b, w) {          // blend two poses smoothly (quaternion slerp, not a straight Euler lerp)
+    const r = this.b[name]; if (!r) return;
+    this._q.setFromEuler(this._e.set(a[0], a[1], a[2], "YXZ"));
+    if (w > 0) this._q.slerp((this._q2 ||= new THREE.Quaternion()).setFromEuler(this._e.set(b[0], b[1], b[2], "YXZ")), w);
     r.bone.quaternion.copy(r.q).multiply(this._q);
   }
 
@@ -121,9 +135,43 @@ class Figure {
     this.mesh.morphTargetInfluences[i] = clamp(v, 0, 1);
   }
 
+  // ---- gestures: short, random flourishes layered on top of the idle motion ----
+  play(name, t) {                    // t omitted: starts on the next frame
+    if (GESTURES[name]) { this.gesture = { name, t0: t ?? null, dur: GESTURES[name].dur }; this.lastGesture = name; }
+  }
+
+  pickGesture(t, st) {
+    if (this.gesture && t - this.gesture.t0 > this.gesture.dur) this.gesture = null;
+    if (this.gesture || t < this.nextGesture) return;
+    const pool = st === "speaking" ? ["wink", "cheek", "tilt", "nod", "sparkle", "wink", "tilt"]
+               : st === "idle" ? ["wink", "tilt", "cheek"] : [];
+    const options = pool.filter(n => n !== this.lastGesture);
+    if (options.length) this.play(options[(Math.random() * options.length) | 0], t);
+    this.nextGesture = t + (st === "speaking" ? 2.5 + Math.random() * 3 : 9 + Math.random() * 8);
+  }
+
+  // the mouth moves whenever she talks: from the voice level, or from her text when there is no audio
+  heard(text, turn) {
+    if (turn !== this.turn) { this.turn = turn; this.heardLen = 0; this.sawAudio = false; this.speakAt = this.now; }
+    const added = Math.max(0, text.length - this.heardLen);
+    this.heardLen = text.length;
+    this.talkUntil = Math.max(this.talkUntil, this.now) + added * .055;
+  }
+
   animate(t, dt) {
+    this.now = t;
     const st = body.dataset.state || "idle";
-    const level = parseFloat(body.style.getPropertyValue("--level")) || 0;
+    let level = parseFloat(body.style.getPropertyValue("--level")) || 0;
+    if (performance.now() - (window.__elysiaLevelAt || -1e9) < 600) this.sawAudio = true;
+    // No voice output (voice off, or the voice service failing for 2 s): move the mouth from her text instead.
+    const textDriven = !this.sawAudio && (window.__elysiaSpeechOut === false || t - (this.speakAt ?? t) > 2);
+    if (textDriven && t < this.talkUntil) level = .25 + Math.max(0, noise(t * 6, 9)) * .5;
+    else if (st !== "speaking") level = 0;
+    if (this.gesture && this.gesture.t0 === null) this.gesture.t0 = t;
+    this.pickGesture(t, st);
+    const gs = this.gesture, gp = gs ? clamp((t - gs.t0) / gs.dur, 0, 1) : 0;
+    const env = gs ? smooth(clamp(gp / .22, 0, 1)) * smooth(clamp((1 - gp) / .22, 0, 1)) : 0;
+    const G = (n) => (gs && gs.name === n && Number.isFinite(env) ? env : 0);
     const appear = clamp((t - .2) / 1.6, 0, 1), bow = Math.sin(appear * Math.PI) * .32;   // small bow on arrival
 
     // where to look: the mouse, upward while thinking, straight at the owner while listening
@@ -136,7 +184,7 @@ class Figure {
 
     const breath = Math.sin(t * 2 * Math.PI / 4.2);
     const sway = Math.sin(t * 2 * Math.PI / 7.5);
-    const talk = st === "speaking" ? level : 0;
+    const talk = level;
     const nod = talk * Math.sin(t * 9) * .05 + talk * .03;
 
     const c = this.b["センター"];
@@ -144,8 +192,10 @@ class Figure {
     this.pose("グルーブ", 0, sway * .05, sway * .015);
     this.pose("上半身", breath * .012 + this.lean + bow, -this.look.x * .12, -sway * .02);
     this.pose("上半身2", breath * .01, -this.look.x * .1, 0);
-    this.pose("首", this.look.y * .25 + nod, -this.look.x * .3, this.tilt * .4);
-    this.pose("頭", this.look.y * .35 + nod * .6, -this.look.x * .4, this.tilt * .6 + noise(t * .3, 3) * .02);
+    const gNod = G("nod") * Math.sin(gp * Math.PI * 4) * .12;
+    const gTilt = G("tilt") * .22 - G("cheek") * .14 + G("wink") * .1;    // cheek: lean into her hand
+    this.pose("首", this.look.y * .25 + nod + gNod, -this.look.x * .3, this.tilt * .4 + gTilt * .4);
+    this.pose("頭", this.look.y * .35 + nod * .6 + gNod * .6, -this.look.x * .4 - G("cheek") * .06, this.tilt * .6 + gTilt * .6 + noise(t * .3, 3) * .02);
     this.pose("両目", this.look.y * .12, -this.look.x * .18, 0);
 
     // arms rest by her sides and swing a little; a soft gesture while she talks
@@ -153,11 +203,14 @@ class Figure {
     this.pose("左肩", 0, 0, -.04);
     this.pose("右肩", 0, 0, .04);
     this.pose("左腕", sway * .03, -.1, -.62 + breath * .015 + g * .15);
-    this.pose("右腕", -sway * .03, .1, .62 - breath * .015 - g * .25);
+    const ch = G("cheek");             // right hand up to her cheek, index finger out
+    this.poseMix("右腕", [-sway * .03, .1, .62 - breath * .015 - g * .25], CHEEK.arm, ch);
     this.pose("左ひじ", 0, -.25 - g * .3, 0);
-    this.pose("右ひじ", 0, .25 + g * .6, 0);
+    this.poseMix("右ひじ", [0, .25 + g * .6, 0], CHEEK.elbow, ch);
     this.pose("左手首", 0, 0, .08);
-    this.pose("右手首", 0, 0, -.08 - g * .2);
+    this.poseMix("右手首", [0, 0, -.08 - g * .2], CHEEK.wrist, ch);
+    for (const f of ["中", "薬", "小"]) for (const k of ["１", "２", "３"]) this.pose(`右${f}指${k}`, 0, 0, ch * CHEEK.curl);
+    for (const k of ["１", "２"]) this.pose(`右親指${k}`, 0, ch * .5, 0);
 
     // mouth: vowel shapes follow the voice level
     if (talk > .06 && t > this.nextVowel) {
@@ -176,7 +229,12 @@ class Figure {
       blink = Math.sin(clamp(this.blinkT / .16, 0, 1) * Math.PI);
       if (this.blinkT > .16) { this.blinkT = -1; this.blinkAt = t + (Math.random() < .2 ? .18 : 2 + Math.random() * 4); }
     }
-    const i = this.m("まばたき"); if (i !== null) this.mesh.morphTargetInfluences[i] = st === "error" ? .35 : blink;
+    const i = this.m("まばたき"); if (i !== null) this.mesh.morphTargetInfluences[i] = (st === "error" ? .35 : blink) * (1 - G("wink")) * (1 - G("tilt"));
+    this.setMorph("ウィンク", G("wink") + G("cheek") * (gs && gs.wink ? 1 : 0), 14, dt);
+    this.setMorph("笑い", G("tilt") * .9, 10, dt);
+    this.setMorph("脸红", G("cheek") * .8 + G("wink") * .3, 6, dt);
+    this.setMorph("星目 ", G("sparkle"), 8, dt);
+    this.setMorph("にやり", G("wink") * .35, 8, dt);
 
     // expression per state
     const smile = st === "speaking" ? .45 : st === "idle" ? .3 : st === "listening" ? .2 : 0;
@@ -186,6 +244,8 @@ class Figure {
     this.setMorph("悲しい", st === "error" ? .4 : 0, 3, dt);
     this.setMorph("照れ", st === "listening" ? .25 : 0, 2, dt);
   }
+
+  // ---- end of animate ----
 
   loop(now) {
     if (!this.running) return;
@@ -218,6 +278,7 @@ class Figure {
 }
 
 const figure = new Figure();
+addEventListener("elysia:subtitle", (e) => { if (e.detail.who === "elysia" && figure.mesh) figure.heard(e.detail.text, e.detail.turn); });
 if (new URLSearchParams(location.search).has("debug")) window.__figure = figure;
 const wanted = () => localStorage.getItem("elysia.model") !== "off";
 

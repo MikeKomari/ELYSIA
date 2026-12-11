@@ -55,6 +55,7 @@ class UiBridge:
         self._state = protocol.state("boot")
         self._mode = protocol.mode("hud")
         self._tasks: dict[str, dict[str, Any]] = {}
+        self._settings: dict[str, Any] | None = None
 
     # ---- lifecycle ----
     async def start(self) -> None:
@@ -137,7 +138,7 @@ class UiBridge:
 
     def _snapshot(self) -> list[dict[str, Any]]:
         open_tasks = [t for t in self._tasks.values() if t["status"] != "done"]
-        return [self._mode, self._state, *open_tasks]
+        return [self._mode, self._state, *open_tasks] + ([self._settings] if self._settings else [])
 
     async def _broadcast(self, msg: dict[str, Any]) -> None:
         if not self._clients:
@@ -174,6 +175,10 @@ class UiBridge:
     async def task(self, task_id: str, title: str, status: str) -> None:
         msg = protocol.task(task_id, title, status)
         self._tasks[task_id] = msg
+        await self._broadcast(msg)
+
+    async def show_settings(self, msg: dict[str, Any]) -> None:
+        self._settings = msg
         await self._broadcast(msg)
 
     def clear_tasks(self) -> None:
