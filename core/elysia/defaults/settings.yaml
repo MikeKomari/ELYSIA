@@ -20,6 +20,7 @@ failover_cooldown_minutes: 10
 
 # ---- Voice ----
 voice: true                  # false = typed input only
+mic_mode: push_to_talk       # push_to_talk: mic opens only on hotkey/click | wake_word: always open (needs wake_model)
 input_device: ""             # "" = Windows default microphone
 output_device: ""            # "" = Windows default speaker
 wake_model: ""               # path to your "Elysia"/"Ely" .onnx model; empty = hotkey and click only
@@ -27,10 +28,12 @@ wake_threshold: 0.5          # raise for false wakes, lower for misses
 listen_timeout_seconds: 5
 end_silence_ms: 700          # this much silence ends what you said
 max_utterance_seconds: 15
-stt_provider: fish           # fish | groq
+stt_provider: whisper        # whisper (local, free, offline) | fish | groq
+whisper_model: base.en       # tiny.en | base.en | small.en (bigger = more accurate, slower)
 stt_fallback: groq           # groq | none (needs a Groq key)
 stt_language: en
 fish_voice_id: ""            # Fish Audio voice id; empty = Fish's default
 fish_tts_model: s1
+tts_provider: edge           # edge (free, no key) | fish (paid key)
 tts_first_audio_seconds: 2   # slower than this: fall back to Edge-TTS
 edge_voice: en-US-AvaNeural

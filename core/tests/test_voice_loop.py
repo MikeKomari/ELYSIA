@@ -201,8 +201,49 @@ async def test_nothing_is_sent_before_activation():
 
 async def test_hotkey_or_click_starts_listening_without_the_wake_word():
     frames = [SILENCE] * 2 + [VOICE] * 6 + [SILENCE] * 30
-    loop, conv, sig, _ = await run_loop(frames, wake=None, activate_at=2)
+    conv, sig, opened = FakeConv(), FakeSignet(), []
+    loop = VoiceLoop(conv, sig, lambda: FakeMic(frames if not opened.append(1) and len(opened) == 1 else [SILENCE] * 30),
+                     vad, FakeStt(), None, CFG)
+    task = asyncio.create_task(loop.run())
+    await asyncio.sleep(0.05)
+    assert opened == []                       # push to talk: microphone closed until activated
+    loop.activate()
+    await asyncio.sleep(0.3)
+    task.cancel()
     assert ("listening", "activate") in sig.states and conv.submitted == ["open spotify"]
+    assert loop.mode == loop.IDLE and not loop._mic_wanted.is_set()   # closed again after the follow-up
+
+
+async def test_push_to_talk_closes_the_mic_while_she_answers_and_reopens_for_the_followup():
+    closed: list[int] = []
+
+    class TrackedMic(FakeMic):
+        async def frames(self):
+            try:
+                async for f in super().frames():
+                    yield f
+            finally:
+                closed.append(1)
+
+    frames = [VOICE] * 6 + [SILENCE] * 30
+    conv, sig, opened = FakeConv(), FakeSignet(), []
+    loop = VoiceLoop(conv, sig, lambda: TrackedMic(frames if not opened.append(1) and len(opened) == 1 else [SILENCE] * 30),
+                     vad, FakeStt(), None, CFG)
+    task = asyncio.create_task(loop.run())
+    loop.activate()
+    await asyncio.sleep(0.3)
+    task.cancel()
+    assert len(opened) == 2 and len(closed) == 2     # once for the question, once for the follow-up window
+
+
+async def test_push_to_talk_missing_microphone_waits_for_the_next_press():
+    conv, sig, opened = FakeConv(), FakeSignet(), []
+    loop = VoiceLoop(conv, sig, lambda: opened.append(1) or FakeMic([], fail=True), vad, FakeStt(), None, CFG)
+    task = asyncio.create_task(loop.run())
+    loop.activate()
+    await asyncio.sleep(0.05)
+    task.cancel()
+    assert ("error", "mic") in sig.states and conv.lines == [CANT_HEAR] and opened == [1]
 
 
 async def test_unclear_speech_gets_a_short_apology():
@@ -229,7 +270,7 @@ async def test_missing_microphone_shows_error_and_retries():
         if len(sleeps) >= 2:
             raise asyncio.CancelledError
 
-    loop = VoiceLoop(conv, sig, lambda: FakeMic([], fail=True), vad, FakeStt(), None, CFG, sleep=sleep)
+    loop = VoiceLoop(conv, sig, lambda: FakeMic([], fail=True), vad, FakeStt(), FakeWake(), CFG, sleep=sleep)
     try:
         await loop.run()
     except asyncio.CancelledError:

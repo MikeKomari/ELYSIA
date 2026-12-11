@@ -1,7 +1,10 @@
 """The voice loop: microphone -> wake word / hotkey / click -> listen -> speech-to-text -> a turn -> follow-up.
 
-Privacy (TSD 'Security'): until ELYSIA is activated, frames go only to the local wake-word model.
-Audio leaves the PC only inside an utterance, after the wake word, hotkey or click.
+Two microphone modes (settings `mic_mode`):
+- push to talk (no wake word): the microphone is opened only by the hotkey or a click, stays open for that
+  utterance and the follow-up window, and is closed while she thinks and speaks and when she goes idle;
+- wake word: the microphone stays open and frames go only to the local wake-word model until it hears her name.
+Privacy (TSD 'Security'): audio leaves the PC only inside an utterance, after the wake word, hotkey or click.
 """
 from __future__ import annotations
 
@@ -64,6 +67,11 @@ class VoiceLoop:
         self._pending_activation = False
         self._job: asyncio.Task | None = None
         self._frame_no = 0
+        self._mic_wanted = asyncio.Event()   # push to talk: open the microphone
+
+    @property
+    def push_to_talk(self) -> bool:
+        return self.wake is None
 
     # ---- activation: hotkey (from its thread via call_soon_threadsafe), click, or wake word ----
     def activate(self) -> None:
@@ -74,9 +82,13 @@ class VoiceLoop:
             asyncio.ensure_future(self.conv.cancel(state="listening"))
             logs.event(log, "barge_in")
         self._pending_activation = True
+        self._mic_wanted.set()
 
     # ---- main loop ----
     async def run(self) -> None:
+        if self.push_to_talk:
+            await self._run_push_to_talk()
+            return
         warned = False
         while True:
             try:
@@ -92,6 +104,25 @@ class VoiceLoop:
                     warned = True
                 self.mode = self.IDLE
                 await self._sleep(self.cfg.mic_retry_s)
+
+    async def _run_push_to_talk(self) -> None:
+        """Open the microphone only while she is listening; close it as soon as she isn't."""
+        while True:
+            await self._mic_wanted.wait()
+            try:
+                async with contextlib.aclosing(self.mic_factory().frames()) as frames:
+                    async for frame in frames:
+                        await self._on_frame(frame)
+                        if self.mode != self.LISTENING and not self._pending_activation:
+                            break          # leaving the block closes the microphone
+            except AudioUnavailable as exc:
+                log.error("microphone: %s", exc)
+                await self.signet.set_state("error", reason="mic")
+                with contextlib.suppress(Exception):
+                    await self.conv.say_line(CANT_HEAR)
+                self.mode, self._pending_activation = self.IDLE, False
+            if self.mode != self.LISTENING and not self._pending_activation:
+                self._mic_wanted.clear()   # wait for the next hotkey, click or follow-up window
 
     async def _on_frame(self, frame: bytes) -> None:
         self._frame_no += 1
@@ -150,6 +181,7 @@ class VoiceLoop:
             # R-03: a short window for a follow-up without the wake word
             await self._listen(EndpointConfig(**{**self.cfg.endpoint.__dict__,
                                                  "start_timeout_s": self.cfg.followup_s}), reason="followup")
+            self._mic_wanted.set()
         except asyncio.CancelledError:
             raise
         except Exception:

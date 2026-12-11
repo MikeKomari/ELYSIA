@@ -39,6 +39,7 @@ class Settings:
     failover_cooldown_minutes: float = 10.0
     # ---- voice (phase 1a step 4) ----
     voice: bool = True                        # false = typed input only
+    mic_mode: str = "push_to_talk"            # push_to_talk: mic opens on hotkey/click only | wake_word: always open
     input_device: str = ""                    # "" = Windows default microphone
     output_device: str = ""                   # "" = Windows default speaker
     wake_model: str = ""                      # path to the "Elysia"/"Ely" ONNX model; "" = hotkey and click only
@@ -46,13 +47,24 @@ class Settings:
     listen_timeout_seconds: float = 5.0       # stop listening if nobody speaks
     end_silence_ms: int = 700                 # this much silence ends what you said
     max_utterance_seconds: float = 15.0
-    stt_provider: str = "fish"                # fish | groq (ADR 0004)
+    stt_provider: str = "whisper"             # whisper (local) | fish | groq (proposed ADR 0016)
+    whisper_model: str = "base.en"            # tiny.en | base.en | small.en (bigger = better, slower)
     stt_fallback: str = "groq"                # groq | none; used only if a Groq key is stored
     stt_language: str = "en"
     fish_voice_id: str = ""                   # Fish Audio voice (reference_id); "" = Fish's default voice
     fish_tts_model: str = "s1"
+    tts_provider: str = "edge"                # edge (free) | fish (paid key) (proposed ADR 0015)
     tts_first_audio_seconds: float = 2.0      # slower than this counts as down: fall back to Edge-TTS
     edge_voice: str = "en-US-AvaNeural"
+
+
+# Settings with a fixed set of values (validated here, offered in the HUD's settings panel).
+CHOICES: dict[str, tuple[str, ...]] = {
+    "mic_mode": ("push_to_talk", "wake_word"),
+    "stt_provider": ("whisper", "fish", "groq"),
+    "whisper_model": ("tiny.en", "base.en", "small.en", "tiny", "base", "small"),
+    "tts_provider": ("edge", "fish"),
+}
 
 
 @dataclass(frozen=True)
@@ -95,8 +107,9 @@ def load_settings(path: Path | None = None) -> Settings:
         cmd = raw["claude_command"]
         raw["claude_command"] = tuple([cmd] if isinstance(cmd, str) else cmd)
     settings = Settings(**raw)
-    if settings.stt_provider not in ("fish", "groq"):
-        raise ConfigError(f"{path}: stt_provider must be fish or groq")
+    for name, allowed in CHOICES.items():
+        if getattr(settings, name) not in allowed:
+            raise ConfigError(f"{path}: {name} must be one of {', '.join(allowed)}")
     if settings.stt_fallback not in ("groq", "none"):
         raise ConfigError(f"{path}: stt_fallback must be groq or none")
     if not 0 < settings.wake_threshold < 1:

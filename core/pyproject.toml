@@ -20,7 +20,8 @@ voice = [
   "numpy>=1.26",
   "openwakeword>=0.6",     # wake word and Silero VAD, ONNX
   "onnxruntime>=1.18",
-  "edge-tts>=7",           # fallback voice (R-17)
+  "edge-tts>=7",           # her voice by default (proposed ADR 0015)
+  "faster-whisper>=1.1",   # local speech-to-text (proposed ADR 0016)
   "miniaudio>=1.61",       # decodes Edge-TTS MP3
 ]
 
