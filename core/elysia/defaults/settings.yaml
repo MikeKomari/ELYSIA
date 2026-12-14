@@ -42,6 +42,6 @@ kokoro_speed: 1.0
 
 # ---- Briefings and camera ----
 weather_place: ""            # your town for "brief me" weather, e.g. Jakarta (Open-Meteo, free, no key)
-camera_device: 0             # which webcam; switch the camera on or off with the CAMERA button in the HUD
+camera_device: 0             # which webcam; switch the camera on or off with the CAMERA button or the tray menu
 camera_away_minutes: 10      # away at least this long before she greets you when you come back
 

@@ -10,6 +10,19 @@ Steps below use standard Windows and Claude Code commands. Steps that depend on 
 
 What `setup.cmd` does: finds Python, makes `core\.venv`, installs the packages with `python -m pip` (never `pip.exe`, which Windows Application Control can block), creates `.env`, imports your theme and model, downloads Whisper (~145 MB) and the offline voice (~120 MB, checksum-verified), makes her 45 phrase clips, and checks for Claude Code.
 
+## Desktop app
+The app shows her as a floating orb in the bottom-right corner, with the HUD on demand, a tray icon, and optional start at sign-in ([ADR 0023](adr/0023-desktop-app-shell.md)). It runs the core for you.
+1. Once, install: Node.js 20 or newer (nodejs.org), Rust (rustup.rs), and Visual Studio Build Tools with "Desktop development with C++".
+2. Run `setup.cmd` (if you haven't), then double-click `build-app.cmd`. The first build takes several minutes.
+3. Start `ui\src-tauri\target\release\elysia-desktop.exe`, or install it from `ui\src-tauri\target\release\bundle\nsis`. If you install it outside the ELYSIA folder, set the user environment variable `ELYSIA_REPO` to the ELYSIA folder.
+4. Drag the orb to move it; click to talk; double-click for the HUD. Tray menu: Open HUD, Compact orb, Hide, Mute/unmute mic, Camera on/off, Start at sign-in, Quit.
+
+## Desktop app problems
+- **Splash says "Run setup.cmd first":** the app found the ELYSIA folder but no `core\.venv`. Run `setup.cmd`.
+- **Splash says it can't find the ELYSIA folder:** set `ELYSIA_REPO` (step 3 above), then restart the app.
+- **Splash shows an error after a few tries:** the core keeps exiting. Run `start.cmd` to see its messages in a terminal; the core log is in `%LOCALAPPDATA%\ELYSIA\logs`.
+- **Two orbs:** only one copy runs; a second start brings the first to the front.
+
 ## Emotion gallery (demo)
 Run the core with `--dev` (or `start.cmd`), then change the end of the page address from `index.html?...` to `gallery.html`. Scroll the list (or press ↑ ↓) and she plays each emotion as it reaches the middle. `SOUND` (or `S`) switches the sound effects on and off; the page remembers the choice. Needs the 3D model.
 
@@ -51,7 +64,7 @@ A VRoid or other VRM model works too: pass the `.vrm` file instead of the zip ([
 - **Fix:** open the link `--dev` prints; re-run `tools/import_model.py`; press `M`. If the PC struggles, stay in lite mode or re-import with `--max-texture 1024`.
 
 ## Deploy
-Pull the new version into the ELYSIA folder, run `setup.cmd` (it installs any new packages).
+Pull the new version into the ELYSIA folder, run `setup.cmd` (it installs any new packages), then rebuild the desktop app with `build-app.cmd` if you use it.
 
 ## Roll back
 Check out the previous version (or point the shortcut at the previous release folder), run `setup.cmd`, restart ELYSIA, and confirm the signet reaches the idle state.
@@ -150,14 +163,14 @@ wake_threshold: 0.5
 
 ## UI gone
 - **Symptom:** no signet on screen, but ELYSIA still answers.
-- **Fix:** open the link the core printed again (or run `start.cmd`). If it fails again, restart ELYSIA.
+- **Fix:** in the desktop app, use the tray icon: Open HUD or Compact orb. In the browser, open the link the core printed again. If it fails again, restart ELYSIA.
 
 ## Mic muted
 - **Symptom:** she doesn't listen on the hotkey or a click; "MIC MUTED" shows.
-- **Fix:** press MIC in the HUD. The mute is saved, so it stays after a restart until you unmute.
+- **Fix:** press MIC in the HUD, or Mute/unmute mic in the tray. The mute is saved, so it stays after a restart until you unmute.
 
 ## Camera problems
-The camera is off unless you switch it on (CAMERA button in the HUD) ([ADR 0025](adr/0025-opt-in-camera-presence.md)).
+The camera is off unless you switch it on (CAMERA button in the HUD, or the tray) ([ADR 0025](adr/0025-opt-in-camera-presence.md)).
 - **CAMERA · N/A:** camera support isn't installed. Run `setup.cmd` again (it installs the `camera` extra).
 - **"Camera off: the camera could not be opened":** no webcam, or another app (a video call) is using it. Close that app and switch the camera on again. Pick another webcam with `camera_device` in `settings.yaml` (0 is the first).
 - **She doesn't greet you:** she greets only after you've been away at least `camera_away_minutes` (default 10). The detector needs your face toward the screen and some light. The log shows `owner_back` each time she noticed you.

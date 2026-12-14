@@ -52,6 +52,7 @@ Everyday computer tasks (opening apps, quick look-ups, "what's the news") mean s
 | R-23 | At least 15 emotions the brain can call with tags, each with a figurine animation and a tone of voice. | Must |
 | R-24 | Any MMD (.pmx) model can be used through a per-model profile (proposed [ADR 0021](adr/0021-model-profile-for-any-mmd-model.md)), and any VRM model with no profile (proposed [ADR 0026](adr/0026-vrm-models.md)). | Should |
 | R-25 | Set-up from one script and one settings file (`setup.cmd`, `.env`); start from one script (`start.cmd`). | Must |
+| R-26 | Desktop app: floating orb, HUD on demand, tray menu, optional start at sign-in (proposed [ADR 0023](adr/0023-desktop-app-shell.md)). | Should |
 | R-27 | Click her head, hair, cheek or hands and she reacts (SFW lines; a pout if poked too often). | Could |
 | R-28 | Optional camera, off unless the owner turns it on, that notices they are back and greets them; pictures never leave the PC or get saved (proposed [ADR 0025](adr/0025-opt-in-camera-presence.md)). | Could |
 | R-29 | A demo page that plays all her emotions one by one, with optional sound effects. | Could |

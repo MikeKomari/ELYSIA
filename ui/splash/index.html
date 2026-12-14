@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ELYSIA</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; font: 14px "Segoe UI", system-ui, sans-serif; color: #e9defa; }
+  .box { height: 100%; display: grid; place-items: center; text-align: center; }
+  .orb { width: 96px; height: 96px; border-radius: 50%; margin: 0 auto 14px;
+         background: radial-gradient(circle at 35% 30%, #f6ecff, #b79ee6 55%, #5b4a86);
+         box-shadow: 0 0 40px #b79ee680; animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(.92); opacity: .7; } }
+  .err .orb { animation: none; filter: grayscale(.6); }
+  #msg { max-width: 360px; line-height: 1.4; background: #1b1627cc; padding: 8px 12px; border-radius: 10px; }
+  #msg:empty { display: none; }
+</style>
+</head>
+<body>
+<div class="box"><div><div class="orb"></div><div id="msg"></div></div></div>
+<script>
+  // The desktop app shows this while the core starts, and writes a message here if it can't start.
+  window.elysiaSplash = (text, isError) => {
+    document.getElementById("msg").textContent = text;
+    document.body.classList.toggle("err", !!isError);
+  };
+</script>
+</body>
+</html>

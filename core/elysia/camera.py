@@ -1,6 +1,6 @@
 """Opt-in camera (proposed ADR 0025): she notices when the owner comes back and says hello.
 
-- Off by default. Only the owner switches it on or off (the CAMERA button in the HUD); the choice is saved.
+- Off by default. Only the owner switches it on or off (the CAMERA button, or the tray menu); the choice is saved.
 - While on, the webcam light is on and the HUD shows "CAMERA ON". Off means the device is released, not paused.
 - One small grey frame every couple of seconds goes to a local face detector (OpenCV's Haar cascade).
   Frames stay in memory for that one check: never saved, never sent anywhere, never shown to the brain.

@@ -96,6 +96,11 @@
   }
   body.compact { --size: 168px; }
   body.compact #stage { left: calc(100% - 128px); top: calc(100% - 128px); }
+  /* desktop app (Tauri): in compact mode the window itself is the small orb, so the page is just the signet */
+  body.in-app.compact, html:has(body.in-app.compact) { background: transparent; }
+  body.in-app.compact::before { display: none; }
+  body.in-app.compact > *:not(#stage):not(#taskBadge):not(#badges):not(script) { display: none !important; }
+  body.in-app.compact #stage { left: 50%; top: 50%; transition: none; }
 
   #sway { position: absolute; inset: 0; transform-style: preserve-3d; animation: sway 9s ease-in-out infinite; }
   #pulse { position: absolute; inset: 0; transform-style: preserve-3d;
@@ -711,11 +716,16 @@
     boot.t = setTimeout(() => { body.classList.remove("booting"); setState("idle"); }, BOOT_MS);
   }
 
+  // Desktop app (Tauri): the window follows the mode (small orb or full screen). Its only command (ADR 0023).
+  const TAURI = window.__TAURI__ && window.__TAURI__.core ? window.__TAURI__ : null;
+  if (TAURI) body.classList.add("in-app");
   function setMode(mode) {
     body.classList.toggle("hud", mode === "hud");
     body.classList.toggle("compact", mode === "compact");
     $("#bMode").setAttribute("aria-pressed", String(mode === "compact"));
+    if (TAURI) TAURI.core.invoke("set_window_mode", { mode }).catch((e) => console.warn("window mode:", e));
   }
+  window.elysiaSetMode = (mode) => LIVE ? send("set_mode", { mode }) : setMode(mode);   // used by the tray menu
   const toggleMode = () => setMode(body.classList.contains("hud") ? "compact" : "hud");
 
   /* ---------------- subtitles ---------------- */
@@ -851,7 +861,17 @@
   $("#bMode").addEventListener("click", toggleMode);
   $("#bDemo").addEventListener("click", demo);
   const stage = $("#stage");
+  // desktop app, compact orb: press and move to drag the orb around; a plain click still talks to her
+  let drag = null, dragged = false;
+  stage.addEventListener("pointerdown", (e) => { if (TAURI && body.classList.contains("compact") && e.button === 0) drag = { x: e.screenX, y: e.screenY }; dragged = false; });
+  addEventListener("pointermove", (e) => {
+    if (!drag || Math.hypot(e.screenX - drag.x, e.screenY - drag.y) < 6) return;
+    drag = null; dragged = true;
+    TAURI.window.getCurrentWindow().startDragging().catch(() => {});
+  });
+  addEventListener("pointerup", () => { drag = null; });
   stage.addEventListener("click", (e) => {
+    if (dragged) { dragged = false; return; }
     // click to interact: a click on her head, hair, cheek or hands gets a reaction; anywhere else talks to her
     const area = e.detail > 0 && window.elysiaHitArea ? window.elysiaHitArea(e.clientX, e.clientY) : null;
     if (area) {
@@ -957,6 +977,8 @@
   micBtn.addEventListener("click", () => send("set_mic", { muted: !body.classList.contains("muted") }));
   let camAsked = false;          // show the reason only when the owner pressed the button
   camBtn.addEventListener("click", () => { camAsked = true; send("set_camera", { on: !body.classList.contains("cam-on") }); });
+  window.elysiaToggleMic = () => send("set_mic", { muted: !body.classList.contains("muted") });   // tray menu
+  window.elysiaToggleCamera = () => send("set_camera", { on: !body.classList.contains("cam-on") });
   function connect() {
     ws = new WebSocket(`ws://127.0.0.1:${encodeURIComponent(Q.get("ws"))}/?token=${encodeURIComponent(Q.get("token") || "")}`);
     ws.onopen = () => { retry = 0; tasks.length = 0; renderTasks(); };

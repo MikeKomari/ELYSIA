@@ -7,7 +7,8 @@ skinparam componentStyle rectangle
 actor "Owner" as owner
 
 package "ELYSIA (Windows PC)" {
-  component "Signet UI\n[Tauri + WebView2 (planned), browser today,\nSVG/CSS, three.js]\ncompact orb · full-screen HUD\n3D figurine (MMD or VRM), click to interact\nmic and camera switches" as ui
+  component "Desktop app\n[Tauri 2 + WebView2]\nwindow, tray, start at sign-in\nstarts the core" as app
+  component "Signet UI\n[SVG/CSS, three.js]\ncompact orb · full-screen HUD\n3D figurine (MMD or VRM), click to interact\nmic and camera switches" as ui
   component "ELYSIA Core\n[Python 3.12]\naudio · wake word · speech · orchestrator\nquick tools · phrases · emotion tags\ntimers · camera presence (opt-in)\nfast-path intents · UI bridge\nfailover · backup brain · ToolBox" as core
   component "ELYSIA Tools MCP server\n[Python, same package]\nopen_app · close_app · media_control\nopen_url · remember · recall · forget\nweather · read_clipboard" as mcp
   component "Claude Code CLI\n[headless, stream-json]" as cc
@@ -30,6 +31,8 @@ component "Webcam\n(only when switched on)" as cam
 owner --> core : microphone audio
 core --> owner : speaker audio
 owner --> ui : click, double-click, hotkey
+app --> core : starts and stops\n(child process, --app)
+app --> ui : hosts the page\n(127.0.0.1 only)
 core --> cam : one small grey frame every 2 s\n(processed in memory, never saved)
 core --> meteo : weather lookup (HTTPS)
 mcp --> meteo : weather lookup (HTTPS)

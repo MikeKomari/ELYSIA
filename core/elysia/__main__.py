@@ -3,6 +3,8 @@
     python -m elysia            # normal run (the Tauri UI will launch itself here in step 5)
     python -m elysia --dev      # also serves the prototype page (with the 3D model) and prints its URL
     python -m elysia --dev --open   # same, and opens it in the browser (what start.cmd does)
+    python -m elysia --app      # started by the desktop app: prints one ELYSIA_APP line with the page link,
+                                # and shuts down cleanly when the app closes stdin
 
 Talk to ELYSIA with the wake word, the hotkey or a click on the signet, or type in this terminal.
 """
@@ -32,7 +34,8 @@ from .camera import Camera
 log = logging.getLogger("elysia")
 
 
-async def run(dev: bool, open_page: bool = False) -> None:
+async def run(dev: bool, open_page: bool = False, app: bool = False) -> None:
+    dev = dev or app
     env_names = envfile.load(envfile.default_path())
     settings = config.load_settings()
     log_path = logs.setup(settings.log_level)
@@ -98,6 +101,9 @@ async def run(dev: bool, open_page: bool = False) -> None:
         if open_page:
             import webbrowser
             webbrowser.open(link)
+        if app:
+            import json
+            print("ELYSIA_APP " + json.dumps({"url": link}), flush=True)   # read by the desktop app only
 
     await bridge.set_state("boot")
     await asyncio.sleep(1.8)   # matches the signet's boot animation
@@ -117,7 +123,10 @@ async def run(dev: bool, open_page: bool = False) -> None:
         while True:
             line = await loop.run_in_executor(None, sys.stdin.readline)
             if not line:
-                await asyncio.Event().wait()   # stdin closed (e.g. started by Tauri): keep serving the UI
+                if app:
+                    log.info("desktop app closed: shutting down")
+                    break                      # the app closed our stdin: it is quitting
+                await asyncio.Event().wait()   # stdin closed otherwise: keep serving the UI
             if line.strip():
                 reply = await orch.submit(line)
                 print(console.elysia_says(reply), flush=True)
@@ -138,9 +147,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="elysia", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dev", action="store_true", help="serve the prototype page over http on the bridge port and print its URL")
     ap.add_argument("--open", action="store_true", help="with --dev: open the page in the default browser")
+    ap.add_argument("--app", action="store_true", help="run under the desktop app (implies --dev)")
     args = ap.parse_args()
     try:
-        asyncio.run(run(args.dev, args.open))
+        asyncio.run(run(args.dev, args.open, args.app))
     except KeyboardInterrupt:
         pass
 

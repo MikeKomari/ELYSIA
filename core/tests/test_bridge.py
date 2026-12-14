@@ -151,7 +151,7 @@ async def test_dev_page_carries_a_strict_csp(dev_bridge):
     _, headers, _ = await http_get(dev_bridge.port, "/")
     csp = headers["Content-Security-Policy"]
     assert "default-src 'self'" in csp and f"ws://127.0.0.1:{dev_bridge.port}" in csp
-    assert "frame-ancestors 'none'" in csp and "http:" not in csp
+    assert "frame-ancestors 'none'" in csp and "http:" not in csp.replace("http://ipc.localhost", "")
     _, headers, _ = await http_get(dev_bridge.port, "/vendor/ammo.wasm")
     assert "Content-Security-Policy" not in headers
 

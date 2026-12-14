@@ -117,10 +117,10 @@ class UiBridge:
         return Response(200, "OK", Headers(headers), body)
 
     def _csp(self) -> str:
-        """Only this page's own files and its WebSocket to this core. Nothing remote."""
+        """Only this page's own files, its WebSocket to this core, and the desktop app's IPC. Nothing remote."""
         return ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
                 "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
-                f"connect-src 'self' blob: ws://127.0.0.1:{self.port}; "
+                f"connect-src 'self' blob: ws://127.0.0.1:{self.port} ipc: http://ipc.localhost; "
                 "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 
     # ---- connections ----

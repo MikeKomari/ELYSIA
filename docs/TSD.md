@@ -17,6 +17,7 @@ Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, U
 | Name | Responsibility | Tech | Path in repo |
 |---|---|---|---|
 | Signet UI | Signet animation, compact/HUD modes, subtitles, task list, typed input, mic and camera switches with badges, click to interact | HTML, SVG + CSS 3D | `prototype/signet/index.html` |
+| Desktop app | Orb and HUD window, tray menu, start at sign-in, one copy only; starts the core with `--app`, loads the page it serves, restarts it up to 3 times ([ADR 0023](adr/0023-desktop-app-shell.md)) | Tauri 2 + WebView2 (Rust) | `ui/`; build with `build-app.cmd` |
 | Emotion gallery | Demo page: scroll through all 21 emotions on her figurine, with optional sound effects made in the browser | HTML, Web Audio | `prototype/signet/gallery.html` |
 | Emblem tracer | Turns the owner's emblem image into the git-ignored shape file the UI animates | Python, OpenCV, potracer | `tools/trace_signet.py` |
 | Theme importer | Turns a character art pack into the git-ignored theme pack: muted palette, dim sky, skill icons, portrait ([ADR 0013](adr/0013-character-theme-pack-stays-local.md)) | Python, Pillow | `tools/import_theme.py` → `prototype/signet/assets/theme/` |
@@ -50,7 +51,7 @@ See [`architecture/erd.puml`](architecture/erd.puml). Memories are soft-deleted 
 ## API contract
 Two internal interfaces. Neither is network-exposed.
 
-**1. Core ↔ Signet UI** (WebSocket `ws://127.0.0.1:<port>/?token=<t>`, JSON). The port and token are passed to the UI on its command line at launch. The server rejects any `Origin` other than the Tauri app's and, with `--dev`, the page the core itself serves, so other sites in a browser can't connect.
+**1. Core ↔ Signet UI** (WebSocket `ws://127.0.0.1:<port>/?token=<t>`, JSON). The port and token are passed to the UI on its command line at launch. The server rejects any `Origin` other than the Tauri app's and, with `--dev` or `--app`, the page the core itself serves, so other sites in a browser can't connect. With `--app` the desktop app reads the page link from the core's output ([ADR 0023](adr/0023-desktop-app-shell.md)).
 
 | Direction | Event | Payload |
 |---|---|---|
@@ -90,7 +91,7 @@ Notes on the flows:
 - **Streaming.** Claude's text is split into sentences as it arrives. Each sentence goes to the voice service (Edge-TTS, or Fish Audio if chosen) immediately, and its audio plays as soon as it returns.
 - **Task list.** Built from Claude Code's `tool_use` events and its to-do updates in the event stream. No extra protocol is needed.
 - **Failover.** If Claude fails before saying anything (can't start, error, hang, usage limit), ELYSIA says "Switching to my backup." and the backup answers the same request, primed with the last 10 turns. Claude is tried again after 10 minutes, or when its usage window resets. Setting `brain` picks `auto` (default), `claude` or `backup`.
-- **Mute (R-16).** The MIC button mutes her: the microphone is closed (not just ignored), the hotkey and clicks don't open it, and "MIC MUTED" shows on the HUD and the orb. Saved, so it survives a restart.
+- **Mute (R-16).** The MIC button or the tray mutes her: the microphone is closed (not just ignored), the hotkey and clicks don't open it, and "MIC MUTED" shows on the HUD and the orb. Saved, so it survives a restart.
 - **Microphone.** Push to talk (default): the microphone opens on the hotkey or a click, stays open for the question and the follow-up window, and is closed while she thinks and speaks. Wake word mode keeps it open, and frames go only to the local wake-word model until it hears her name.
 - **Voice turn.** Listening ends after `end_silence_ms` of silence (default 700 ms), `max_utterance_seconds` (15 s), or no speech for `listen_timeout_seconds` (5 s). Sentences are queued to the speaker as Claude writes them; the turn stays in `speaking` until the last one has played. After the reply she listens for `followup_seconds` without the wake word (R-03).
 - **Interrupt (R-13).** The hotkey or a click while she is thinking or speaking cancels the turn, cuts the audio and starts listening. The wake word is ignored while she speaks, because her own voice would reach the mic (open question 7).
@@ -127,6 +128,7 @@ Claude Code runs with `--permission-mode dontAsk` (any tool not allowlisted is d
 - **Audio privacy:** with push to talk the microphone is closed until the hotkey or a click. With local Whisper, audio never leaves the PC; with Fish Audio or Groq, only the utterance after activation is sent. Mute closes the microphone and is saved across restarts (R-16).
 - **Camera:** off unless the owner switches it on; saved, so a restart never turns it on. Frames stay in memory for one face check and are never saved, sent or given to the brain. Badge and webcam light while on ([ADR 0025](adr/0025-opt-in-camera-presence.md)).
 - **Clipboard:** read only when the owner asks; the text is labelled as data, and the allowlist bounds what any instruction hidden in it could do ([ADR 0024](adr/0024-read-only-tools-for-briefings-and-clipboard.md)).
+- **Desktop app:** the page gets only window drag and orb/HUD switching; no file, shell or network permissions. It accepts only `http://127.0.0.1:` pages from the core ([ADR 0023](adr/0023-desktop-app-shell.md)).
 - **Page content policy (CSP):** the core serves the page with a strict CSP: scripts and styles from the page only, connections only to itself, its WebSocket and `blob:` (VRM textures), no frames, forms or plugins.
 - **Local interfaces:** the UI WebSocket binds to 127.0.0.1 only, with a per-launch random token and an Origin check.
 - **Memory:** local only. "Forget" soft-deletes and excludes the memory from recall; a hard purge is available from the settings file.
@@ -139,7 +141,7 @@ Claude Code runs with `--permission-mode dontAsk` (any tool not allowlisted is d
 - **Planned:** health shown on the signet (error state plus reason) for voice failures; per-stage timings once voice exists.
 
 ## Deployment and environments
-One environment: the owner's PC. Today: `setup.cmd` once (safe to repeat), then `start.cmd` (her page in the browser). Planned: a Tauri installer for the UI, started at Windows sign-in. Requires Claude Code installed and signed in, or a Nous Portal key with `brain: backup`. `OPEN QUESTION: packaging — single installer vs. two steps`.
+One environment: the owner's PC. Today: `setup.cmd` once (safe to repeat), then `start.cmd` (browser) or the desktop app built with `build-app.cmd` (tray, orb, optional start at sign-in). Requires Claude Code installed and signed in, or a Nous Portal key with `brain: backup`. `OPEN QUESTION: packaging — single installer vs. two steps`.
 
 ## Rollback
 Keep the previous release folder. Roll back by pointing the start-up shortcut at it. The SQLite schema is versioned (`PRAGMA user_version`); migrations only add columns and tables. An older build refuses a newer database and says so; to roll back past a schema change (v2 added saved timers and switches), keep a copy of `elysia.db` from before the upgrade, or delete the `timer` and `switch` tables and set `PRAGMA user_version = 1`.
@@ -153,6 +155,6 @@ See the [ADR index](adr/README.md).
 3. Local Whisper latency and RAM on the owner's PC (`base.en` vs `tiny.en`), and whether the total stays under 1 GB with the 3D model on ([ADR 0016](adr/0016-local-whisper-speech-to-text.md), proposed).
 4. Cold-start time of `claude -p`, to confirm the persistent-session choice.
 5. Conversation idle timeout.
-6. Packaging.
+6. Packaging: the desktop app builds an NSIS installer ([ADR 0023](adr/0023-desktop-app-shell.md)); code signing and auto-update are not decided.
 7. Wake-word barge-in while ELYSIA is speaking: needs echo cancellation. Measure whether Windows' built-in echo cancellation is enough.
-8. RAM of the camera on Windows. Measured on Linux only: camera check ~60 ms, ~110 MB peak ([ADR 0025](adr/0025-opt-in-camera-presence.md)).
+8. RAM of the desktop app (WebView2) and of the camera on Windows. Measured on Linux only: camera check ~60 ms, ~110 MB peak ([ADR 0025](adr/0025-opt-in-camera-presence.md)).

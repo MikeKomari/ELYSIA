@@ -24,6 +24,7 @@
 | [0020](0020-emotion-tags-and-playful-persona.md) | Emotion tags drive face, body and tone; playful persona | Proposed | 2026-12-14 |
 | [0021](0021-model-profile-for-any-mmd-model.md) | Any MMD model through a per-model profile; VRM later | Proposed | 2026-12-14 |
 | [0022](0022-instant-answers-without-the-brain.md) | Instant answers without the brain: quick tools and phrase clips | Proposed | 2026-12-14 |
+| [0023](0023-desktop-app-shell.md) | Desktop app: a Tauri shell around the page the core serves | Proposed | 2026-12-14 |
 | [0024](0024-read-only-tools-for-briefings-and-clipboard.md) | Two read-only tools: today's weather and the copied text | Proposed | 2026-12-14 |
 | [0025](0025-opt-in-camera-presence.md) | Opt-in camera: notice the owner is back, on the PC only | Proposed | 2026-12-14 |
 | [0026](0026-vrm-models.md) | VRM models as well as MMD | Proposed | 2026-12-14 |

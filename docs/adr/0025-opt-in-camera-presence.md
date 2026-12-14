@@ -8,7 +8,7 @@ The owner wants ELYSIA to notice when they come back to the desk and greet them.
 
 ## Decision
 We chose **local face detection with OpenCV's Haar cascade, off by default** over **a neural face model or a cloud vision service**:
-- Off by default. The owner switches it with the CAMERA button in the HUD. The choice is saved, so a restart never turns it on by itself.
+- Off by default. The owner switches it with the CAMERA button in the HUD or the tray menu. The choice is saved, so a restart never turns it on by itself.
 - While on: the webcam light is on, the HUD and the orb show "CAMERA ON". Off means the device is released.
 - One small grey frame every 2 seconds is checked for a face, then dropped. Frames are never saved, never sent, never shown to the brain. Only "someone is there" is used.
 - Away for `camera_away_minutes` (default 10) or longer, then seen in two checks in a row: she says a "welcome back" line (instant phrase, no brain). Not while she is already talking with them.
