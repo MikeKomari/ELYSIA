@@ -22,7 +22,7 @@ Everyday computer tasks (opening apps, quick look-ups, "what's the news") mean s
 ## Scope
 **In (phase 1):** wake word, hotkey and click activation; spoken conversation with follow-ups; web search and spoken summaries; open/close allowlisted apps; media control; long-term memory; the signet in two modes (compact orb, full-screen HUD with subtitles and task list); MCP servers the owner adds (after review).
 
-**Out:** sending messages (WhatsApp or other); deleting, moving or editing files; shell commands; scheduled tasks and reminders; mobile app; multiple users; Mac/Linux. The 3D figurine is phase 2.
+**Out:** sending messages (WhatsApp or other); deleting, moving or editing files; shell commands; scheduled tasks that survive a restart (short in-memory timers, alarms and reminders are in: R-21); mobile app; multiple users; Mac/Linux. The 3D figurine is phase 2.
 
 ## Requirements
 | ID | Requirement | Priority |
@@ -31,11 +31,11 @@ Everyday computer tasks (opening apps, quick look-ups, "what's the news") mean s
 | R-02 | Start listening on a global hotkey (`Win+Alt+E`, fallback `Ctrl+Shift+Alt+E`, see [ADR 0005](adr/0005-openwakeword-for-wake-word.md)) or a click on the signet. | Must |
 | R-03 | After a reply, keep listening for a few seconds for a follow-up without the wake word. | Must |
 | R-04 | Reply by voice (Edge-TTS by default, Fish Audio optional: proposed [ADR 0015](adr/0015-edge-tts-default-voice.md)), with the first sound streamed as soon as the first sentence is ready. | Must |
-| R-05 | Default reply style: calm, composed, at most 2 sentences unless asked for more, no lists or markdown read aloud. | Must |
+| R-05 | Default reply style: playful, bubbly, elegant and kind, always safe for work; at most 2 sentences unless asked for more, no lists or markdown read aloud (proposed [ADR 0020](adr/0020-emotion-tags-and-playful-persona.md)). | Must |
 | R-06 | Search the web and summarise results aloud. | Must |
 | R-07 | Open and close apps listed in `apps.yaml`; closing asks the app to close normally, never force-kills. | Must |
 | R-08 | No tool that can send messages, delete or change files, or run shell commands. | Must |
-| R-09 | Signet uses the owner's emblem ([ADR 0011](adr/0011-emblem-art-stays-local.md)). Boot animation is under 2 s: outlines draw, then the signet fills in. Then idle (endless loop), listening, thinking, speaking (voice-reactive) and error states. | Must |
+| R-09 | Signet uses the owner's emblem ([ADR 0017](adr/0017-commit-the-owners-emblem.md)). Boot animation is under 2 s: outlines draw, then the signet fills in. Then idle (endless loop), listening, thinking, speaking (voice-reactive) and error states. | Must |
 | R-10 | Two display modes: compact orb and full-screen HUD; switch by double-click, hotkey or voice. | Must |
 | R-11 | HUD shows live subtitles of both sides and a task list of what ELYSIA is doing. | Must |
 | R-12 | Remember facts and preferences across conversations; "what do you remember about me" and "forget that" work. | Must |
@@ -43,10 +43,15 @@ Everyday computer tasks (opening apps, quick look-ups, "what's the news") mean s
 | R-14 | Typed input box in the HUD for quiet places. | Should |
 | R-15 | Media control: play/pause/next/volume. | Should |
 | R-16 | Mic mute toggle with a visible indicator on the signet. | Should |
-| R-17 | Fall back to Edge-TTS, then subtitles only, when the voice service fails. | Should |
+| R-17 | Fall back to Edge-TTS, then Kokoro on the PC, then subtitles only, when the voice service fails (proposed [ADR 0019](adr/0019-kokoro-offline-voice-backup.md)). | Must |
 | R-18 | "Brief me": weather, headlines and (if an MCP is added) calendar in one short spoken summary. | Could |
 | R-19 | "Summarise what I copied": read the clipboard text and summarise it. | Could |
 | R-20 | 3D figurine beside the signet (phase 2). | Could |
+| R-21 | Answer time, date, day, timers, alarms, volume and media, battery, memory and screen lock at once, without the brain (proposed [ADR 0022](adr/0022-instant-answers-without-the-brain.md)). | Must |
+| R-22 | At least 30 everyday lines ("good morning", "good night") answered instantly from clips in her current voice. | Must |
+| R-23 | At least 15 emotions the brain can call with tags, each with a figurine animation and a tone of voice. | Must |
+| R-24 | Any MMD (.pmx) model can be used through a per-model profile; VRM later (proposed [ADR 0021](adr/0021-model-profile-for-any-mmd-model.md)). | Should |
+| R-25 | Set-up from one script and one settings file (`setup.cmd`, `.env`); start from one script (`start.cmd`). | Must |
 
 ## Acceptance criteria
 - Saying "Elysia, open Spotify" with Spotify in `apps.yaml` opens it and ELYSIA confirms in one short sentence.

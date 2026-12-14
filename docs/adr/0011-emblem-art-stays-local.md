@@ -1,6 +1,6 @@
 # 0011. The signet emblem is traced locally from the owner's image and never committed
 
-- **Status:** Accepted
+- **Status:** Superseded by [0017](0017-commit-the-owners-emblem.md)
 - **Date:** 2026-12-06
 
 ## Context

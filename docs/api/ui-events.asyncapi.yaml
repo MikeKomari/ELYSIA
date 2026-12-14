@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: ELYSIA core <-> signet UI events
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Local WebSocket link between the ELYSIA core (Python) and the signet UI (Tauri).
     The core is the server and the only source of truth; the UI only displays and forwards clicks/keys.
@@ -39,6 +39,7 @@ channels:
       state: { $ref: '#/components/messages/state' }
       level: { $ref: '#/components/messages/level' }
       subtitle: { $ref: '#/components/messages/subtitle' }
+      emote: { $ref: '#/components/messages/emote' }
       task: { $ref: '#/components/messages/task' }
       mode: { $ref: '#/components/messages/mode' }
       settings: { $ref: '#/components/messages/settings' }
@@ -58,6 +59,7 @@ operations:
       - $ref: '#/channels/events/messages/state'
       - $ref: '#/channels/events/messages/level'
       - $ref: '#/channels/events/messages/subtitle'
+      - $ref: '#/channels/events/messages/emote'
       - $ref: '#/channels/events/messages/task'
       - $ref: '#/channels/events/messages/mode'
       - $ref: '#/channels/events/messages/settings'
@@ -131,6 +133,22 @@ components:
               who: { type: string, enum: [user, elysia] }
               text: { type: string, maxLength: 2000, description: Full text so far (not a delta), so a dropped update is harmless. }
               final: { type: boolean }
+    emote:
+      name: emote
+      summary: >-
+        Play one emotion on the figurine now (sent just before the sentence it belongs to is spoken; ADR 0020).
+        Momentary: not replayed on reconnect. Unknown names are ignored by the UI.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [name]
+            properties:
+              type: { const: emote }
+              name:
+                type: string
+                enum: [smile, happy, laugh, wink, excited, love, blush, shy, playful, proud, surprised, curious,
+                       thinking, cheek, pout, sad, sorry, worried, sleepy, wave, nod]
     task:
       name: task
       summary: Create or update one task-list row (upsert by id).

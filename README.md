@@ -34,46 +34,38 @@ flowchart LR
 Detailed PlantUML sources live in [`docs/architecture/`](docs/architecture/).
 
 ## Quick start
-Run the core on Windows (Python 3.12, Claude Code signed in):
+On Windows, with Python 3.12+ and Claude Code installed and signed in:
 
-```
-cd core
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev,voice]"
-.venv\Scripts\python -m elysia --dev
-```
+1. Double-click **`setup.cmd`**. The first time it opens `.env` in Notepad: fill in what you have (all optional: keys, paths to your theme and model zips), save and close. It installs everything, downloads her hearing (Whisper, ~145 MB) and her offline voice (Kokoro, ~120 MB), and makes her instant phrase clips. Safe to run again.
+2. Double-click **`start.cmd`**. Her page opens in your browser.
 
-It prints a link to the signet page, connected live. Press `Win+Alt+E` or click the signet, then speak: the microphone opens only then (push to talk). No keys are needed for voice: she hears you with local Whisper (its model downloads once, ~145 MB) and speaks with Edge-TTS. Fish Audio and Groq are optional (paid / free keys). Without the `voice` extras you can still type in the terminal or the HUD. Change the microphone mode, voice, hearing and brain from **SETTINGS** in the HUD (`,`); changes apply after a restart. A wake word needs a custom "Elysia"/"Ely" model: set `wake_model` and choose "Wake word" (see [runbook](docs/runbook.md#wake-word-tuning)).
+Press `Win+Alt+E` or click her, then speak: the microphone opens only then (push to talk). Hearing runs on your PC; she speaks with Edge-TTS, and with Kokoro on your PC when offline. She answers the time, timers, alarms, volume, music, battery and 34 everyday lines ("good morning") instantly, without the brain, and shows 21 emotions (`E` in the HUD cycles them). Change the microphone mode, voices, hearing and brain from **SETTINGS** (`,`); changes apply after a restart. Details and manual steps: [runbook](docs/runbook.md).
 
-If Windows blocks `pip.exe` ("Application Control policy"), always run pip as `python -m pip`, as above.
+Keys in `.env` sit in plain text on your PC (git-ignored, [ADR 0018](docs/adr/0018-keys-in-a-local-env-file.md)). Never force-add `.env` to git. To keep a key out of files, use `core\.venv\Scripts\python -m elysia.secrets set nous_api_key` instead.
 
-Optional backup brain, used automatically when Claude Code is down or over its limit ([ADR 0012](docs/adr/0012-backup-brain-with-automatic-failover.md)). Store the Nous key once; the command asks for it without showing it. Web search on the backup uses DuckDuckGo and needs no key:
-
-```
-.venv\Scripts\python -m elysia.secrets set nous_api_key
-```
-
-To see the signet with your emblem, first generate your emblem's shape file. It's kept out of git because the emblem art isn't ours ([ADR 0011](docs/adr/0011-emblem-art-stays-local.md)):
+The owner's emblem is included ([ADR 0017](docs/adr/0017-commit-the-owners-emblem.md)). To use a different emblem, re-trace it:
 
 ```
 pip install opencv-python-headless numpy potracer
 python tools/trace_signet.py <path-to-emblem.jpg> prototype/signet/assets/signet-shape.js
 ```
 
-Optional Cyrene theme from your own art pack (also kept out of git, [ADR 0013](docs/adr/0013-character-theme-pack-stays-local.md)):
+The theme and model are your own files and stay out of git. `setup.cmd` imports them from the zip paths in `.env`; by hand:
+
+Optional Cyrene theme from your own art pack ([ADR 0013](docs/adr/0013-character-theme-pack-stays-local.md)):
 
 ```
 pip install pillow
 python tools/import_theme.py <path-to-Cyrene-pack.zip> prototype/signet/assets/theme
 ```
 
-Optional 3D figurine from your own MMD model (also kept out of git, [ADR 0014](docs/adr/0014-mmd-figurine-replaces-signet-in-hud.md)). In the HUD she replaces the signet, talks, blinks and moves:
+Optional 3D figurine from any MMD model ([ADR 0014](docs/adr/0014-mmd-figurine-replaces-signet-in-hud.md), [ADR 0021](docs/adr/0021-model-profile-for-any-mmd-model.md)). In the HUD she replaces the signet, talks, blinks, moves and shows her emotions. The importer maps the model's own bones and expressions; see [Use your own model](docs/runbook.md#use-your-own-model):
 
 ```
 python tools/import_model.py <path-to-model.zip> prototype/signet/assets/model
 ```
 
-Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge or Chrome. Without the shape file, a placeholder emblem is shown; without the theme pack, the default lavender look. The figurine needs the page served over http: use the link `python -m elysia --dev` prints (from disk, the signet shows instead).
+Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge or Chrome. Without the theme pack, the default lavender look. The figurine needs the page served over http: use the link `python -m elysia --dev` prints (from disk, the signet shows instead).
 
 | Key | Action |
 |---|---|
@@ -81,6 +73,7 @@ Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge o
 | `B` | Replay boot animation |
 | `F` | Switch compact orb / full-screen HUD (or double-click the signet) |
 | `S` | Run a demo conversation |
+| `E` | Play the next of her 21 emotions |
 | `D` | Hide the prototype controls |
 | `M` | Lite mode: turn the figurine and decorative effects off or on (also the button top right) |
 | `,` | Settings panel (live mode): microphone, hearing, voice, brain |
@@ -95,15 +88,16 @@ Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge o
 | [Runbook](docs/runbook.md) | What to do when it breaks |
 
 ## Inspiration
-ELYSIA is a personal fan project, heavily inspired by **Elysia** from *Honkai Impact 3rd* and **Cyrene** from *Honkai: Star Rail*. Her name, her calm and warm personality, and her lavender signet all come from them.
+ELYSIA is a personal fan project, heavily inspired by **Elysia** from *Honkai Impact 3rd* and **Cyrene** from *Honkai: Star Rail*. Her name, her playful and kind personality, and her lavender signet all come from them.
 
-ELYSIA is not affiliated with or endorsed by HoYoverse. The characters and their emblem art belong to HoYoverse. The emblem is not included in this repo: you trace it locally from your own image (see [ADR 0011](docs/adr/0011-emblem-art-stays-local.md)), so a fresh clone shows a placeholder signet.
+ELYSIA is not affiliated with or endorsed by HoYoverse. The characters and their emblem art belong to HoYoverse. The signet uses a fan trace of HoYoverse's emblem art by HoYoLAB user "Hanji's", included here for this fan project ([ADR 0017](docs/adr/0017-commit-the-owners-emblem.md)). The theme art and the 3D model are not included.
 
 ## Status
 - **Done:** design docs; signet prototype (1.8 s line-draw boot, endless idle loop, all states, compact and HUD modes, subtitles, task list); emblem tracer.
 - **Built (phase 1a, steps 1–3):** core skeleton, settings, JSON logs, SQLite memory, UI bridge (WebSocket contract), Claude Code session (locked down, crash-resume), tools MCP server, fast path, typed turns.
 - **Built (phase 1a, step 4):** voice: microphone and speaker, wake word (openWakeWord, needs your trained model), global hotkey, end-of-speech detection (Silero, energy fallback), speech-to-text (local Whisper by default; Fish Audio or Groq optional), Edge-TTS voice (Fish Audio optional) with a subtitles-only fallback, push to talk, follow-up window, interrupt by hotkey or click, HUD settings panel. Not yet run on a Windows PC end to end.
 - **Built:** backup brain on Nous Portal with automatic failover, DuckDuckGo web search, keys in Windows Credential Manager. Tested live against Nous Portal.
-- **Tests:** 99, with fakes for audio, Claude, Whisper and vendors.
+- **Built:** one-click `setup.cmd` / `start.cmd` with a `.env` file; Kokoro offline voice backup; 21 emotion tags (face, body, tone of voice); quick tools and 34 instant phrases without the brain; any MMD model through a per-model profile. Proposed ADRs 0018–0022.
+- **Tests:** 158, with fakes for audio, Claude, Whisper, Kokoro and vendors.
 - **Next:** try voice and the backup brain on Windows with real keys and measure latency (TSD open question 1); then step 5, the Tauri window.
-- **Later:** phase 2, the 3D figurine.
+- **Later:** see [BACKLOG](docs/BACKLOG.md): opt-in camera, click her cheek or hair to interact, VRM models, timers that survive a restart.

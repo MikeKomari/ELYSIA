@@ -8,17 +8,19 @@ actor "Owner" as owner
 
 package "ELYSIA (Windows PC)" {
   component "Signet UI\n[Tauri + WebView2, SVG/CSS, three.js]\ncompact orb · full-screen HUD\n3D figurine (lite mode off switch)" as ui
-  component "ELYSIA Core\n[Python 3.12]\naudio · wake word · speech · orchestrator\nfast-path intents · UI bridge\nfailover · backup brain · ToolBox" as core
+  component "ELYSIA Core\n[Python 3.12]\naudio · wake word · speech · orchestrator\nquick tools · phrases · emotion tags\nfast-path intents · UI bridge\nfailover · backup brain · ToolBox" as core
   component "ELYSIA Tools MCP server\n[Python, same package]\nopen_app · close_app · media_control\nopen_url · remember · recall · forget" as mcp
   component "Claude Code CLI\n[headless, stream-json]" as cc
   database "Memory\n[SQLite + FTS5, WAL]" as db
   file "Config\n[apps.yaml, settings.yaml]" as cfg
-  database "Secrets\n[Windows Credential Manager]" as sec
+  database "Secrets\n[.env (git-ignored) or\nWindows Credential Manager]" as sec
+  database "Local models and clips\n[Whisper, Kokoro offline voice,\nphrase clips per voice]" as models
 }
 
 cloud "Anthropic API\n(Pro subscription)" as anthropic
 cloud "Edge-TTS\n(her voice; Fish Audio\noptional, paid key)" as tts
 cloud "Hugging Face\n(Whisper model,\nfirst run only)" as hf
+cloud "GitHub releases\n(Kokoro model,\nset-up only)" as gh
 cloud "Nous Portal\n(backup brain, OpenAI-compatible)" as nous
 cloud "DuckDuckGo\n(HTML results, no key)" as ddg
 component "Windows apps" as apps
@@ -26,7 +28,7 @@ component "Windows apps" as apps
 owner --> core : microphone audio
 core --> owner : speaker audio
 owner --> ui : click, double-click, hotkey
-ui <--> core : events: state, level, subtitle, task, mode, settings\n(WebSocket 127.0.0.1, per-launch token)
+ui <--> core : events: state, level, subtitle, emote, task, mode, settings\n(WebSocket 127.0.0.1, per-launch token)
 core <--> cc : user turns in / JSON events out\n(stdin / stdout, stream-json)
 cc --> anthropic : HTTPS
 cc --> mcp : tool calls (MCP over stdio)
@@ -38,7 +40,9 @@ core --> tts : reply text → speech\n(HTTPS / WebSocket)
 core --> hf : download speech-to-text model once (HTTPS)
 core --> cfg : read; settings panel saves allowlisted values
 mcp --> cfg : read allowlist
-core --> sec : read Fish, Nous keys
+core --> sec : read Fish, Groq, Nous keys
+core --> models : offline voice, instant phrase clips
+core --> gh : setup.cmd downloads Kokoro once\n(HTTPS, SHA-256 checked)
 core --> nous : chat + tool calls when Claude is down\n(HTTPS, streamed)
 core --> ddg : web search for the backup (HTTPS)
 core --> apps : backup's tool calls via ToolBox (allowlist)

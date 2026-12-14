@@ -1,14 +1,22 @@
 # Runbook
 
-ELYSIA isn't built yet. Steps below use standard Windows and Claude Code commands. Steps that depend on code not yet written say so.
+Steps below use standard Windows and Claude Code commands. Steps that depend on code not yet written say so.
+
+## Set up and start (the easy way)
+1. Install Python 3.12 or newer (python.org) and Claude Code; run `claude` once and sign in.
+2. Double-click `setup.cmd` in the repo folder. The first time, it opens `.env` in Notepad: fill in what you have (all optional: keys, and the full paths to your theme and model zips), save, close Notepad.
+3. Wait for the summary. Each step says OK, SKIP or FAIL. A FAIL doesn't stop the rest; fix it and run `setup.cmd` again (it only redoes what's missing; `setup.cmd --force` redoes the theme, model and phrase clips).
+4. Double-click `start.cmd`. It runs ELYSIA and opens her page in your browser.
+
+What `setup.cmd` does: finds Python, makes `core\.venv`, installs the packages with `python -m pip` (never `pip.exe`, which Windows Application Control can block), creates `.env`, imports your theme and model, downloads Whisper (~145 MB) and the offline voice (~120 MB, checksum-verified), makes her 45 phrase clips, and checks for Claude Code.
 
 ## Run the signet prototype
-Once, generate your emblem's shape file (it stays local, see [ADR 0011](adr/0011-emblem-art-stays-local.md)):
+The emblem is included ([ADR 0017](adr/0017-commit-the-owners-emblem.md)). To re-trace or swap it:
 ```
 pip install opencv-python-headless numpy potracer
 python tools/trace_signet.py <path-to-emblem.jpg> prototype/signet/assets/signet-shape.js
 ```
-Use a dark-on-light image; add `--invert` for light-on-dark. Then open `prototype/signet/index.html` in Edge or Chrome. Keys: `1`–`5` switch states, `B` replays the boot animation, `F` switches compact/HUD, `S` runs a demo conversation, `D` hides the controls.
+Use a dark-on-light image; add `--invert` for light-on-dark. Then open `prototype/signet/index.html` in Edge or Chrome. Keys: `1`–`5` switch states, `B` replays the boot animation, `F` switches compact/HUD, `S` runs a demo conversation, `E` plays the next emotion, `D` hides the controls.
 
 ## Run the core (development)
 From the repo, on Windows PowerShell:
@@ -19,7 +27,7 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pytest
 .venv\Scripts\python -m elysia --dev
 ```
-Optional, for the backup brain ([ADR 0012](adr/0012-backup-brain-with-automatic-failover.md)). The command asks for the key without showing it and stores it in Windows Credential Manager:
+Keys go in `.env` ([ADR 0018](adr/0018-keys-in-a-local-env-file.md)). Or, to keep a key out of files, store it in Windows Credential Manager instead; the command asks for it without showing it:
 ```
 .venv\Scripts\python -m elysia.secrets set nous_api_key
 .venv\Scripts\python -m elysia.secrets check
@@ -64,10 +72,29 @@ Add `--max-texture 1024` to use about a quarter of the texture memory. Then run 
 - **Fix:** update Claude Code; if the stream format changed, pin the last working version in `settings.yaml`.
 - **Roll back if the fix fails:** reinstall the previous Claude Code version.
 
+## Use your own model
+Any MMD model (`.pmx`) works ([ADR 0021](adr/0021-model-profile-for-any-mmd-model.md)). Set `ELYSIA_MODEL_ZIP` in `.env` and run `setup.cmd --force`, or:
+```
+core\.venv\Scripts\python tools/import_model.py <model.zip> prototype/signet/assets/model
+```
+The importer prints the parts the model lacks (for example `pout`); those animations are skipped. To fine-tune, edit `profile` in `prototype/signet/assets/model/model.js`:
+- `bones` / `morphs`: which of the model's bones and expressions play each part (`head`, `wink`, `blush`, ...).
+- `cheek_pose`, `wave_pose`: arm angles for the finger-to-cheek and wave moves. They were found for the first model; adjust them if the hand misses.
+- `framing`: `head_margin` (space above the head) and `bottom` (how far down the shot goes).
+To keep your changes across re-imports, save them as JSON and pass `--profile my-profile.json`. Press `E` in the HUD to try every emotion.
+
+## Emotions look wrong or never play
+- **Check:** press `E` in the HUD: each press plays the next emotion. If none play, the model isn't loaded (see "Figurine not showing").
+- **One emotion does nothing:** the model lacks that expression; see "Use your own model".
+- **She never shows emotions while talking:** the brain isn't writing tags. They are taught in the persona prompt; restart ELYSIA after an update so the prompt is reloaded.
+
 ## Voice problems
 - **She can't hear me (first run):** local Whisper downloads its model (~145 MB for `base.en`) from huggingface.co on first use. Check the log for `whisper model … loaded`. If it failed, check the network and restart ELYSIA. Installed? `python -c "import faster_whisper"`; if not, `python -m pip install -e ".[voice]"` in `core`.
 - **Hearing is slow:** open SETTINGS (`,`) and set Whisper size to Tiny, then restart ELYSIA.
-- **No voice, subtitles only:** Edge-TTS needs internet and may have changed. Update it: `python -m pip install -U edge-tts`. Try another Edge voice in SETTINGS.
+- **Different voice for a while:** Edge-TTS was unreachable and her offline Kokoro voice took over. She switches back within a minute of Edge recovering.
+- **No voice, subtitles only:** Edge-TTS is down and the offline voice isn't set up. Run `setup.cmd` (it downloads Kokoro). Edge-TTS may also have changed: `core\.venv\Scripts\python -m pip install -U edge-tts`.
+- **Instant phrases are slow or in an old voice:** clips are remade in the background after a voice change; or run `setup.cmd --force`. Clips live in `%LOCALAPPDATA%\ELYSIA\phrases\`, one folder per voice; delete old folders to save space.
+- **A timer never rang:** timers and alarms live in memory and are lost if ELYSIA restarts. Set it again.
 - **Microphone icon always on:** SETTINGS → Microphone → Push to talk, then restart. Wake word mode keeps the microphone open by design.
 - **Settings didn't apply:** they apply when ELYSIA restarts. The panel says "Restart ELYSIA to apply."
 
@@ -75,12 +102,13 @@ Add `--max-texture 1024` to use about a quarter of the texture memory. Then run 
 - Only if `tts_provider: fish` or `stt_provider: fish` (paid key).
 - **Symptom:** robotic fallback voice or subtitles only; "Voice key missing."
 - **Check:** `Test-NetConnection api.fish.audio -Port 443`; check the Fish Audio status page and account balance.
-- **Fix:** if the key changed, store the new one: `python -m elysia.secrets set fish_api_key`. Restart ELYSIA.
+- **Fix:** if the key changed, update `ELYSIA_FISH_API_KEY` in `.env` (or `python -m elysia.secrets set fish_api_key`). Restart ELYSIA.
 - **Escalate to:** Fish Audio support.
 
 ## Offline
 - **Symptom:** "I'm offline."
 - **Check:** `Test-NetConnection api.anthropic.com -Port 443`.
+- **Still works offline:** quick tools (time, timers, volume, ...), instant phrases, opening apps, local Whisper and the Kokoro voice.
 - **Fix:** restore the network. ELYSIA recovers on the next turn.
 
 ## No microphone
