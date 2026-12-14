@@ -55,6 +55,13 @@ def task(task_id: str, title: str, status: str) -> dict[str, Any]:
     return envelope("task", task_id=task_id, title=title[:80], status=status)
 
 
+def emote(name: str) -> dict[str, Any]:
+    from ..emotions import EMOTIONS
+    if name not in EMOTIONS:
+        raise ProtocolError(f"bad emotion {name!r}")
+    return envelope("emote", name=name)
+
+
 def mode(m: str) -> dict[str, Any]:
     if m not in MODES:
         raise ProtocolError(f"bad mode {m!r}")

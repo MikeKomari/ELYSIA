@@ -2,6 +2,7 @@
 
     python -m elysia            # normal run (the Tauri UI will launch itself here in step 5)
     python -m elysia --dev      # also serves the prototype page (with the 3D model) and prints its URL
+    python -m elysia --dev --open   # same, and opens it in the browser (what start.cmd does)
 
 Talk to ELYSIA with the wake word, the hotkey or a click on the signet, or type in this terminal.
 """
@@ -25,15 +26,18 @@ from .memory.store import MemoryStore
 from .orchestrator.core import Orchestrator
 from .ui_bridge.server import UiBridge
 from .wake.hotkey import GlobalHotkey
-from . import console, voice_setup
+from . import console, envfile, voice_setup
 
 log = logging.getLogger("elysia")
 
 
-async def run(dev: bool) -> None:
+async def run(dev: bool, open_page: bool = False) -> None:
+    env_names = envfile.load(envfile.default_path())
     settings = config.load_settings()
     log_path = logs.setup(settings.log_level)
     log.info("ELYSIA core %s starting (log: %s)", __version__, log_path)
+    if env_names:
+        log.info("loaded from .env: %s", ", ".join(env_names))   # names only, never values
 
     store = MemoryStore(paths.db_path())
     registry = AppRegistry(config.load_apps())
@@ -55,6 +59,7 @@ async def run(dev: bool) -> None:
     bridge = UiBridge(port=settings.ui_port, allow_file_origin=dev,
                       static_root=signet if dev and signet.is_dir() else None)
     orch = Orchestrator(bridge, brain, registry, store)
+    orch.on_announce = lambda text: print(console.elysia_says(text), flush=True)
     voice = voice_setup.build(settings, orch, bridge)
     for note in voice.notes:
         log.warning("voice: %s", note)
@@ -81,7 +86,11 @@ async def run(dev: bool) -> None:
     print(console.banner(), flush=True)
     if dev:
         page = bridge.page_url or (signet / "index.html").as_uri()
-        print(f"{console.hint('Open the signet:')}\n  {page}?ws={bridge.port}&token={quote(bridge.token)}\n", flush=True)
+        link = f"{page}?ws={bridge.port}&token={quote(bridge.token)}"
+        print(f"{console.hint('Open the signet:')}\n  {link}\n", flush=True)
+        if open_page:
+            import webbrowser
+            webbrowser.open(link)
 
     await bridge.set_state("boot")
     await asyncio.sleep(1.8)   # matches the signet's boot animation
@@ -119,9 +128,10 @@ async def run(dev: bool) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(prog="elysia", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dev", action="store_true", help="serve the prototype page over http on the bridge port and print its URL")
+    ap.add_argument("--open", action="store_true", help="with --dev: open the page in the default browser")
     args = ap.parse_args()
     try:
-        asyncio.run(run(args.dev))
+        asyncio.run(run(args.dev, args.open))
     except KeyboardInterrupt:
         pass
 

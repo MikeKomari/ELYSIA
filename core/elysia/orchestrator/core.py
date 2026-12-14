@@ -13,13 +13,15 @@ from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from typing import Any, Protocol
 
-from .. import logs
+from .. import emotions, logs
+from ..phrases import PhraseBook
 from ..actions.apps import AppRegistry
 from ..brain.events import BrainEvent, RateLimit, TextDelta, TodoUpdate, ToolCall, ToolDone, TurnResult
 from ..brain.session import BrainError
 from ..memory.store import MemoryStore
 from ..speech.chunker import SentenceChunker
 from . import fastpath
+from .quick import QuickTools
 
 log = logging.getLogger(__name__)
 
@@ -36,19 +38,24 @@ class Signet(Protocol):
     async def subtitle(self, turn_id: str, who: str, text: str, final: bool) -> None: ...
     async def task(self, task_id: str, title: str, status: str) -> None: ...
     def clear_tasks(self) -> None: ...
+    async def emote(self, name: str) -> None: ...
 
 
 class Speaker(Protocol):
-    async def say(self, sentence: str) -> None: ...   # queue; returns before the sentence is spoken
+    async def say(self, sentence: str, emotion: str | None = None) -> None: ...   # queue; returns at once
     async def finish(self) -> None: ...                # wait until everything queued is spoken
     async def stop(self) -> None: ...                  # barge-in: drop the queue, cut the audio
 
 
 class SilentSpeaker:
-    """Voice off (no audio libraries or keys): subtitles only."""
+    """Voice off (no audio libraries or keys): subtitles only. Emotions still reach the figurine."""
 
-    async def say(self, sentence: str) -> None:
-        return None
+    def __init__(self, on_emote: Callable[[str], Any] | None = None):
+        self.on_emote = on_emote
+
+    async def say(self, sentence: str, emotion: str | None = None) -> None:
+        if emotion and self.on_emote:
+            await self.on_emote(emotion)
 
     async def finish(self) -> None:
         return None
@@ -87,16 +94,20 @@ def _time_word(unix: int | None) -> str:
 
 class Orchestrator:
     def __init__(self, signet: Signet, brain: Brain, registry: AppRegistry, store: MemoryStore,
-                 speaker: Speaker | None = None):
+                 speaker: Speaker | None = None, quick: QuickTools | None = None,
+                 phrases: PhraseBook | None = None):
         self.signet = signet
         self.brain = brain
         self.registry = registry
         self.store = store
-        self.speaker = speaker or SilentSpeaker()
+        self.speaker = speaker or SilentSpeaker(signet.emote)
         self.conversation_id: str | None = None
         self._turn: asyncio.Task | None = None
         self._last_limit: RateLimit | None = None
         self.on_activate: Callable[[], None] | None = None   # set by the voice loop: click on the signet
+        self.on_announce: Callable[[str], None] | None = None  # set by the console: show timer rings when typing
+        self.quick = quick or QuickTools(announce=self._announce, on_task=self._task)
+        self.phrases = phrases if phrases is not None else PhraseBook.load()
 
     @property
     def busy(self) -> bool:
@@ -131,11 +142,20 @@ class Orchestrator:
         await self.speaker.stop()
         await self.signet.set_state(state)
 
-    async def say_line(self, text: str) -> None:
+    async def say_line(self, text: str, emotion: str | None = None) -> None:
         """Say one fixed line outside a turn (e.g. "I didn't catch that.") and wait for it."""
-        await self._speak_all(str(uuid.uuid4()), text)
+        await self._speak_all(str(uuid.uuid4()), text, emotion)
         await self.speaker.finish()
         await self.signet.set_state("idle")
+
+    async def _announce(self, text: str, emotion: str) -> None:
+        """A timer or alarm rang: wait for any running turn to end, then say it."""
+        if self._turn and not self._turn.done():
+            await asyncio.wait({self._turn})
+        logs.event(log, "announce", chars=len(text))
+        if self.on_announce:
+            self.on_announce(text)
+        await self.say_line(text, emotion)
 
     # ---- one turn ----
     async def handle_text(self, text: str) -> str:
@@ -151,9 +171,15 @@ class Orchestrator:
         await self.signet.subtitle(turn_id, "user", text, True)
         await self.signet.set_state("thinking")
 
+        path = "brain"
         try:
-            intent = fastpath.match(text, self.registry)
-            if intent:
+            quick = self.quick.match(text) or self.phrases.match(text)   # instant answers, never the brain
+            intent = None if quick else fastpath.match(text, self.registry)
+            if quick:
+                path, reply = f"quick:{getattr(quick, 'kind', 'phrase')}", quick.text
+                await self._speak_all(str(uuid.uuid4()), reply, quick.emotion)
+            elif intent:
+                path = "fast"
                 reply = await self._fast(intent)
             else:
                 reply = await self._ask_brain(text)
@@ -167,7 +193,7 @@ class Orchestrator:
         await self.speaker.finish()   # stay in "speaking" until the last sentence has been heard
         latency = int((time.monotonic() - t0) * 1000)
         self.store.add_turn(self.conversation_id, "elysia", reply, latency_ms=latency)
-        logs.event(log, "turn", path="fast" if intent else "brain", latency_ms=latency, chars=len(reply))
+        logs.event(log, "turn", path=path, latency_ms=latency, chars=len(reply))
         await self.signet.set_state("idle")
         return reply
 
@@ -187,17 +213,24 @@ class Orchestrator:
     async def _ask_brain(self, text: str) -> str:
         turn_id = str(uuid.uuid4())
         chunker = SentenceChunker()
+        tags = emotions.TagParser()
+        mood: str | None = None      # emotion of the sentence being collected
         reply = ""
         running: dict[str, str] = {}   # tool_use_id -> title
         result: TurnResult | None = None
         async for ev in self.brain.ask(text):
             if isinstance(ev, TextDelta):
-                if not reply:
-                    await self.signet.set_state("speaking")
-                reply += ev.text
-                await self.signet.subtitle(turn_id, "elysia", reply, False)
-                for sentence in chunker.feed(ev.text):
-                    await self.speaker.say(sentence)
+                for piece in tags.feed(ev.text):
+                    if not reply.strip() and piece.text.strip():
+                        await self.signet.set_state("speaking")
+                    reply += piece.text
+                    if chunker.empty or mood is None:
+                        mood = piece.emotion
+                    for sentence in chunker.feed(piece.text):
+                        await self.speaker.say(sentence, mood)
+                        mood = piece.emotion
+                if reply.strip():
+                    await self.signet.subtitle(turn_id, "elysia", emotions.strip(reply), False)
             elif isinstance(ev, ToolCall) and ev.name not in INTERNAL_TOOLS:
                 title = task_title(ev.name, ev.input)
                 running[ev.id] = title
@@ -217,8 +250,16 @@ class Orchestrator:
                 result = ev
         for tid, title in running.items():
             await self._task(tid, title, "done")
+        for piece in tags.flush():
+            reply += piece.text
+            if chunker.empty or mood is None:
+                mood = piece.emotion
+            for sentence in chunker.feed(piece.text):
+                await self.speaker.say(sentence, mood)
+                mood = piece.emotion
         for sentence in chunker.flush():
-            await self.speaker.say(sentence)
+            await self.speaker.say(sentence, mood)
+        reply = emotions.strip(reply)
         if result and result.is_error:
             if self._last_limit and self._last_limit.status == "rejected":
                 reply = f"I've hit my usage limit. I'll be back around {_time_word(self._last_limit.resets_at)}."
@@ -229,10 +270,10 @@ class Orchestrator:
             await self.signet.subtitle(turn_id, "elysia", reply, True)
         return reply.strip()
 
-    async def _speak_all(self, turn_id: str, text: str) -> None:
+    async def _speak_all(self, turn_id: str, text: str, emotion: str | None = None) -> None:
         await self.signet.set_state("speaking")
         await self.signet.subtitle(turn_id, "elysia", text, True)
-        await self.speaker.say(text)
+        await self.speaker.say(text, emotion)
 
     async def _task(self, task_id: str, title: str, status: str) -> None:
         await self.signet.task(task_id, title, status)

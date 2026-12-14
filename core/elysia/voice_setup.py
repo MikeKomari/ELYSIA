@@ -6,6 +6,7 @@
 | the chosen speech-to-text (no key, or faster-whisper not installed) | the next one available: Whisper, Groq, Fish |
 | no speech-to-text at all | typed input; replies still spoken |
 | Fish Audio key with `tts_provider: fish` | Edge-TTS voice |
+| internet (Edge-TTS) | Kokoro on this PC, if setup.cmd downloaded it; else subtitles only |
 | wake model with `mic_mode: wake_word` | push to talk (hotkey and click) |
 """
 from __future__ import annotations
@@ -18,11 +19,13 @@ from dataclasses import dataclass
 from .config import Settings
 from .orchestrator.core import Orchestrator
 from .orchestrator.voice import VoiceConfig, VoiceLoop
+from . import phrases
 from .speech import keys
 from .speech.endpoint import EndpointConfig
 from .speech.speaker import VoiceSpeaker
 from .speech.stt import FallbackStt, FishStt, GroqStt, SpeechToText, WhisperStt
-from .speech.tts import EdgeTts, FishTts, Synth
+from .speech import model_files
+from .speech.tts import EdgeTts, FishTts, KokoroTts, Synth
 
 log = logging.getLogger(__name__)
 
@@ -65,15 +68,17 @@ def build(settings: Settings, orch: Orchestrator, signet) -> Voice:
     from .speech.vad import make_vad
 
     fish_key, groq_key = keys.get("fish_api_key"), keys.get("groq_api_key")
-    synths: list[Synth] = []
-    if settings.tts_provider == "fish":
-        if fish_key:
-            synths.append(FishTts(fish_key, settings.fish_voice_id, settings.fish_tts_model))
-        else:
-            notes.append("no Fish Audio key: speaking with Edge-TTS")
-    synths.append(EdgeTts(settings.edge_voice))
+    synths = synth_chain(settings, notes, fish_key)
+    for s in synths:
+        if isinstance(s, KokoroTts):
+            _background(s.warm())
+    book = phrases.PhraseBook.load()
+    cache = phrases.ClipCache(book, synths[0].key)
+    if cache.missing():
+        _background(phrases.render(book, synths, settings_key=synths[0].key))   # voice changed: re-make clips
     speaker = VoiceSpeaker(synths, Player(settings.output_device), on_level=signet.level,
-                           first_audio_s=settings.tts_first_audio_seconds)
+                           first_audio_s=settings.tts_first_audio_seconds, on_emote=signet.emote,
+                           clips=cache.get)
 
     stt = _stt(settings, fish_key, groq_key)
     if stt is None:
@@ -101,6 +106,35 @@ def build(settings: Settings, orch: Orchestrator, signet) -> Voice:
     )
     loop = VoiceLoop(orch, signet, lambda: Microphone(settings.input_device), make_vad(), stt, wake, cfg)
     return Voice(speaker, loop, notes)
+
+
+def synth_chain(settings: Settings, notes: list[str], fish_key: str | None) -> list[Synth]:
+    """Her voices in order: the chosen one first, then Edge-TTS, then Kokoro offline (subtitles after that)."""
+    synths: list[Synth] = []
+    if settings.tts_provider == "fish":
+        if fish_key:
+            synths.append(FishTts(fish_key, settings.fish_voice_id, settings.fish_tts_model))
+        else:
+            notes.append("no Fish Audio key: speaking with Edge-TTS")
+    kokoro = _kokoro(settings, notes)
+    if settings.tts_provider == "kokoro" and kokoro:
+        synths.append(kokoro)
+    synths.append(EdgeTts(settings.edge_voice))
+    if kokoro and kokoro not in synths:
+        synths.append(kokoro)              # offline backup: Edge -> Kokoro -> subtitles only
+    return synths
+
+
+def _kokoro(settings: Settings, notes: list[str], installed: bool | None = None) -> KokoroTts | None:
+    if installed is None:
+        installed = importlib.util.find_spec("kokoro_onnx") is not None
+    if not installed:
+        notes.append("offline voice not installed (kokoro-onnx): no voice when Edge-TTS is unreachable")
+        return None
+    if not model_files.kokoro_ready():
+        notes.append("offline voice files missing: run setup.cmd to download them")
+        return None
+    return KokoroTts(model_files.kokoro_dir(), settings.kokoro_voice, settings.kokoro_speed)
 
 
 def _background(coro) -> None:

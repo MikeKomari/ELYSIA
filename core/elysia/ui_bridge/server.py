@@ -172,6 +172,10 @@ class UiBridge:
     async def subtitle(self, turn_id: str, who: str, text: str, final: bool) -> None:
         await self._broadcast(protocol.subtitle(turn_id, who, text, final))
 
+    async def emote(self, name: str) -> None:
+        """Play an emotion on the figurine (not replayed to late joiners: it is momentary)."""
+        await self._broadcast(protocol.emote(name))
+
     async def task(self, task_id: str, title: str, status: str) -> None:
         msg = protocol.task(task_id, title, status)
         self._tasks[task_id] = msg

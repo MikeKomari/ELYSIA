@@ -24,6 +24,10 @@ class SentenceChunker:
         self._buf = self._buf[start:]
         return out
 
+    @property
+    def empty(self) -> bool:
+        return not self._buf.strip()
+
     def flush(self) -> list[str]:
         rest, self._buf = self._buf.strip(), ""
         return [rest] if rest else []

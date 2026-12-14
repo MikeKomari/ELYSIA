@@ -1,6 +1,6 @@
 """Import an MMD model (.pmx + textures, zipped or in a folder) for the signet UI's 3D figurine (ADR 0014).
 
-    python tools/import_model.py <Cyrene.zip> prototype/signet/assets/model [--max-texture 1024]
+    python tools/import_model.py <model.zip> prototype/signet/assets/model [--max-texture 1024] [--profile p.json]
 
 What it does, so the browser can load it fast and safely:
 - reads the archive in memory (never extracts its paths), picks the main .pmx (the largest one);
@@ -8,7 +8,10 @@ What it does, so the browser can load it fast and safely:
   model's texture table to match, so file names never break on Windows or over HTTP;
 - shrinks textures to at most 2048 px (the 4096 px ones dominate GPU memory) and stores them as WebP;
   --max-texture 1024 cuts their GPU memory about 4x (~116 MiB -> ~30 MiB) at some loss of detail;
-- writes model.js with the file name, the model's own name and its usage rules.
+- writes model.js with the file name, the model's own name, its usage rules and a profile: which of the
+  model's bones and expressions play each part (head, wink, smile, ...), found by their usual MMD names.
+  Any MMD model works; parts it lacks are skipped. Edit the profile in model.js to fine-tune, or pass
+  --profile my-profile.json to merge your own (see docs/runbook.md "Use your own model").
 
 The output folder is git-ignored: the model belongs to its publisher and its rules forbid redistribution.
 Needs Pillow:  pip install pillow
@@ -83,6 +86,129 @@ def texture_table(data: bytes) -> tuple[int, int, list[str], int]:
     return start, r.o, names, enc
 
 
+# ---- names of bones and morphs, for the profile ----
+def pmx_names(data: bytes) -> tuple[str, list[str], list[str]]:
+    """(model name, bone names, morph names) from a PMX 2.x file."""
+    if data[:4] != b"PMX ":
+        raise PmxError("not a PMX file")
+    r = _Reader(data)
+    r.skip(8)
+    n, = r.take("B")
+    enc, add_vec, vi, ti, mi, bi, mo, ri = r.take(f"{n}B")[:8]
+
+    def text() -> str:
+        ln, = r.take("i")
+        raw = data[r.o:r.o + ln]
+        r.skip(ln)
+        return raw.decode("utf-16-le" if enc == 0 else "utf-8", "replace")
+
+    name = text()
+    for _ in range(3):
+        text()
+    nv, = r.take("i")
+    for _ in range(nv):
+        r.skip(32 + 16 * add_vec)
+        kind, = r.take("B")
+        r.skip({0: bi, 1: 2 * bi + 4, 2: 4 * bi + 16, 3: 2 * bi + 40, 4: 4 * bi + 16}[kind])
+        r.skip(4)
+    nf, = r.take("i")
+    r.skip(nf * vi)
+    nt, = r.take("i")
+    for _ in range(nt):
+        text()
+    nm, = r.take("i")
+    for _ in range(nm):                       # materials
+        text(); text()
+        r.skip(16 + 12 + 4 + 12 + 1 + 16 + 4)  # diffuse, specular, power, ambient, flags, edge colour, edge size
+        r.skip(2 * ti + 1)                    # texture, sphere texture, sphere mode
+        shared, = r.take("B")
+        r.skip(1 if shared else ti)
+        text()
+        r.skip(4)
+    bones = []
+    nb, = r.take("i")
+    for _ in range(nb):
+        bones.append(text()); text()
+        r.skip(12 + bi + 4)
+        flags, = r.take("H")
+        r.skip(bi if flags & 0x1 else 12)
+        if flags & 0x300:
+            r.skip(bi + 4)
+        if flags & 0x400:
+            r.skip(12)
+        if flags & 0x800:
+            r.skip(24)
+        if flags & 0x2000:
+            r.skip(4)
+        if flags & 0x20:
+            r.skip(bi + 8)
+            links, = r.take("i")
+            for _ in range(links):
+                r.skip(bi)
+                limited, = r.take("B")
+                if limited:
+                    r.skip(24)
+    morphs = []
+    nmo, = r.take("i")
+    per = {0: mo + 4, 1: vi + 12, 2: bi + 28, 3: vi + 16, 4: vi + 16, 5: vi + 16, 6: vi + 16, 7: vi + 16,
+           8: mi + 1 + 28 * 4, 9: mo + 4, 10: ri + 1 + 24}
+    for _ in range(nmo):
+        morphs.append(text()); text()
+        r.skip(1)
+        kind, count = r.take("Bi")
+        r.skip(per[kind] * count)
+    return name, bones, morphs
+
+
+# Parts the figurine animates -> usual names in MMD models (Japanese standard first, then common variants).
+BONES = {
+    "center": ["センター", "center"], "groove": ["グルーブ", "groove"],
+    "upper": ["上半身", "upper body"], "upper2": ["上半身2", "upper body2"],
+    "neck": ["首", "neck"], "head": ["頭", "head"], "eyes": ["両目", "eyes"],
+    "shoulder_l": ["左肩", "shoulder_L"], "shoulder_r": ["右肩", "shoulder_R"],
+    "arm_l": ["左腕", "arm_L"], "arm_r": ["右腕", "arm_R"],
+    "elbow_l": ["左ひじ", "elbow_L"], "elbow_r": ["右ひじ", "elbow_R"],
+    "wrist_l": ["左手首", "wrist_L"], "wrist_r": ["右手首", "wrist_R"],
+    **{f"{f}{k}_r": [f"右{jp}{kj}", f"{en}{k}_R"]
+       for f, jp, en in (("index", "人指", "index"), ("middle", "中指", "middle"), ("ring", "薬指", "ring"),
+                         ("little", "小指", "little"))
+       for k, kj in (("1", "１"), ("2", "２"), ("3", "３"))},
+    "thumb1_r": ["右親指１", "thumb1_R"], "thumb2_r": ["右親指２", "thumb2_R"],
+}
+MORPHS = {
+    "a": ["あ", "a"], "i": ["い", "i"], "u": ["う", "u"], "e": ["え", "e"], "o": ["お", "o"],
+    "blink": ["まばたき", "blink"], "wink": ["ウィンク", "wink"], "wink_r": ["ウィンク右", "wink_R"],
+    "laugh": ["笑い", "smile_eye", "笑"], "smile": ["口角上げ", "にっこり", "mouth_smile"],
+    "joy": ["喜び", "joy"], "blush": ["脸红", "赤面", "頬染め", "blush", "照れ"], "shy": ["照れ", "shy"],
+    "sparkle": ["星目", "キラキラ", "star"], "heart": ["はぁと", "ハート", "heart"],
+    "surprised": ["びっくり", "surprised"], "smug": ["にやり", "にやり２", "grin"],
+    "troubled": ["困る", "troubled"], "sad": ["悲しい", "sad"], "angry": ["怒り", "angry"],
+    "pout": ["ω", "ω□", "むっ", "pout"], "half_eyes": ["じと目", "ジト目", "なごみ", "half"],
+}
+
+
+def build_profile(bones: list[str], morphs: list[str]) -> dict:
+    def pick(names: list[str], table: dict[str, list[str]]) -> dict[str, str]:
+        exact = {n: n for n in names}
+        loose = {n.strip().lower(): n for n in names}
+        found = {}
+        for part, options in table.items():
+            for o in options:
+                hit = exact.get(o) or loose.get(o.strip().lower())
+                if hit:
+                    found[part] = hit
+                    break
+        return found
+    b, m = pick(bones, BONES), pick(morphs, MORPHS)
+    return {"bones": b, "morphs": m,
+            "missing": sorted(set(BONES) - set(b)) + sorted(set(MORPHS) - set(m)),
+            # model-specific numbers, tuned for the first model; adjust for yours
+            "cheek_pose": {"arm": [-2, 1.29, -1.09], "elbow": [-1.01, 2.39, -0.69], "wrist": [-0.61, 0.38, 0.62],
+                           "curl": 1.1},
+            "wave_pose": {"arm": [3.39, 0.32, -1.76], "elbow": [0.1, 3.08, -0.9], "wrist": [0, 0, 0]},
+            "framing": {"head_margin": 4.2, "bottom": 0.56}}
+
+
 def rewrite_textures(data: bytes, new_names: list[str]) -> bytes:
     start, end, names, enc = texture_table(data)
     if len(new_names) != len(names):
@@ -125,13 +251,23 @@ def convert(raw: bytes, max_px: int = MAX_TEXTURE) -> bytes:
 
 
 def main(argv: list[str]) -> int:
-    max_px = MAX_TEXTURE
-    if len(argv) == 4 and argv[2] == "--max-texture" and argv[3].isdigit():
-        max_px = int(argv[3])
-    elif len(argv) != 2:
+    max_px, extra, args = MAX_TEXTURE, {}, list(argv)
+    try:
+        if "--max-texture" in args:
+            i = args.index("--max-texture")
+            max_px = int(args[i + 1])
+            del args[i:i + 2]
+        if "--profile" in args:
+            i = args.index("--profile")
+            extra = json.loads(Path(args[i + 1]).read_text(encoding="utf-8"))
+            del args[i:i + 2]
+    except (IndexError, ValueError, OSError) as exc:
+        print(f"Bad option: {exc}\n{__doc__}")
+        return 2
+    if len(args) != 2:
         print(__doc__)
         return 2
-    src, out = Path(argv[0]), Path(argv[1])
+    src, out = Path(args[0]), Path(args[1])
     files = read_archive(src)
     pmx_paths = sorted((k for k in files if k.endswith(".pmx")), key=lambda k: -len(files[k]))
     if not pmx_paths:
@@ -158,17 +294,30 @@ def main(argv: list[str]) -> int:
     (out / "model.pmx").write_bytes(rewrite_textures(data, new_names))
     rules = next((v.decode("utf-8-sig", "replace") for k, v in files.items() if k.endswith(".txt")), "")
     name = Path(main_pmx).stem.title()
+    try:
+        _, bones, morphs = pmx_names(data)
+        profile = build_profile(bones, morphs)
+    except (PmxError, struct.error, KeyError) as exc:
+        print(f"Could not read bone and expression names ({exc}); using the standard MMD names.")
+        profile = build_profile([], [])
+        profile["bones"] = {k: v[0] for k, v in BONES.items()}
+        profile["morphs"] = {k: v[0] for k, v in MORPHS.items()}
+    for key in ("bones", "morphs", "cheek_pose", "wave_pose", "framing"):
+        if isinstance(extra.get(key), dict):
+            profile[key].update(extra[key])
     manifest = {
         "file": "model.pmx",
         "name": name,
-        "credit": "Model © miHoYo/HoYoverse; edited by its credited author. Personal, non-commercial use only. "
-                  "Not included in the ELYSIA repo.",
+        "credit": "Model by its credited authors (see its rules). Personal use only. Not included in the ELYSIA repo.",
         "rules": rules.strip(),
+        "profile": profile,
     }
     (out / "model.js").write_text(
         "// Generated by tools/import_model.py. Local only, git-ignored (ADR 0014).\n"
         f"window.ELYSIA_MODEL = {json.dumps(manifest, ensure_ascii=False, indent=2)};\n", encoding="utf-8")
     print(f"{name}: {len(names)} textures ({before / 2**20:.0f} MiB -> {after / 2**20:.0f} MiB) -> {out}")
+    if profile["missing"]:
+        print("Parts this model lacks (those animations are skipped):", ", ".join(profile["missing"]))
     if missing:
         print("Missing textures (the model will show them blank):", ", ".join(missing))
     return 0

@@ -34,6 +34,8 @@ stt_fallback: groq           # groq | none (needs a Groq key)
 stt_language: en
 fish_voice_id: ""            # Fish Audio voice id; empty = Fish's default
 fish_tts_model: s1
-tts_provider: edge           # edge (free, no key) | fish (paid key)
+tts_provider: edge           # edge (free, online) | kokoro (free, offline) | fish (paid key)
 tts_first_audio_seconds: 2   # slower than this: fall back to Edge-TTS
 edge_voice: en-US-AvaNeural
+kokoro_voice: af_heart       # offline backup voice; setup.cmd downloads it
+kokoro_speed: 1.0

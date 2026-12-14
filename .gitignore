@@ -1,6 +1,3 @@
-# Emblem art you do not own stays local (see ADR 0011)
-prototype/signet/assets/signet-shape.js
-
 # Character theme pack (game art, personal use only; see ADR 0013)
 prototype/signet/assets/theme/
 
@@ -12,3 +9,6 @@ __pycache__/
 *.egg-info/
 .venv/
 .pytest_cache/
+
+# Owner's keys and local paths (ADR 0018). Never commit.
+.env

@@ -53,9 +53,11 @@ class Settings:
     stt_language: str = "en"
     fish_voice_id: str = ""                   # Fish Audio voice (reference_id); "" = Fish's default voice
     fish_tts_model: str = "s1"
-    tts_provider: str = "edge"                # edge (free) | fish (paid key) (proposed ADR 0015)
+    tts_provider: str = "edge"                # edge (free) | kokoro (offline) | fish (paid key) (proposed ADR 0015)
     tts_first_audio_seconds: float = 2.0      # slower than this counts as down: fall back to Edge-TTS
     edge_voice: str = "en-US-AvaNeural"
+    kokoro_voice: str = "af_heart"            # offline backup voice (proposed ADR 0019)
+    kokoro_speed: float = 1.0
 
 
 # Settings with a fixed set of values (validated here, offered in the HUD's settings panel).
@@ -63,7 +65,7 @@ CHOICES: dict[str, tuple[str, ...]] = {
     "mic_mode": ("push_to_talk", "wake_word"),
     "stt_provider": ("whisper", "fish", "groq"),
     "whisper_model": ("tiny.en", "base.en", "small.en", "tiny", "base", "small"),
-    "tts_provider": ("edge", "fish"),
+    "tts_provider": ("edge", "kokoro", "fish"),
 }
 
 
@@ -112,6 +114,8 @@ def load_settings(path: Path | None = None) -> Settings:
             raise ConfigError(f"{path}: {name} must be one of {', '.join(allowed)}")
     if settings.stt_fallback not in ("groq", "none"):
         raise ConfigError(f"{path}: stt_fallback must be groq or none")
+    if not 0.5 <= settings.kokoro_speed <= 2:
+        raise ConfigError(f"{path}: kokoro_speed must be between 0.5 and 2")
     if not 0 < settings.wake_threshold < 1:
         raise ConfigError(f"{path}: wake_threshold must be between 0 and 1")
     return settings

@@ -23,7 +23,11 @@ voice = [
   "edge-tts>=7",           # her voice by default (proposed ADR 0015)
   "faster-whisper>=1.1",   # local speech-to-text (proposed ADR 0016)
   "miniaudio>=1.61",       # decodes Edge-TTS MP3
+  "kokoro-onnx>=0.4,<1",   # offline backup voice (proposed ADR 0019)
 ]
+
+# Importing your own theme art and 3D model (tools/import_theme.py, tools/import_model.py), used by setup.cmd.
+assets = ["pillow>=10"]
 
 [project.scripts]
 elysia = "elysia.__main__:main"

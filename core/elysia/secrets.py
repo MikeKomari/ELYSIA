@@ -1,7 +1,7 @@
-"""API keys: Windows Credential Manager via `keyring` (never in files, logs or chat).
+"""API keys: the owner's `.env` file or Windows Credential Manager (never in logs or chat).
 
-An environment variable ELYSIA_<NAME> overrides the stored value (used by tests, and by cloud
-sessions where a proxy injects the real key into requests).
+Order: an environment variable ELYSIA_<NAME> (which `.env` fills at start-up, see envfile.py),
+then Windows Credential Manager via `keyring`.
 
 Store a key (prompts without echo):   python -m elysia.secrets set nous_api_key
 Names in use: nous_api_key, fish_api_key, groq_api_key

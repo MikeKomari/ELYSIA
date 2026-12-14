@@ -22,6 +22,9 @@ class FakeSignet:
     def clear_tasks(self):
         pass
 
+    async def emote(self, name):
+        self.log.append(("emote", name))
+
 
 class FakeBrain:
     session_id = None
@@ -39,10 +42,11 @@ class FakeBrain:
 
 class Speaker:
     def __init__(self):
-        self.said, self.finished, self.stopped = [], 0, 0
+        self.said, self.emotions, self.finished, self.stopped = [], [], 0, 0
 
-    async def say(self, s):
+    async def say(self, s, emotion=None):
         self.said.append(s)
+        self.emotions.append(emotion)
 
     async def finish(self):
         self.finished += 1
@@ -79,13 +83,13 @@ async def test_brain_turn_drives_tasks_subtitles_and_speech(registry, store):
 
 async def test_usage_limit_is_explained(registry, store):
     events = [ev.RateLimit("rejected", 1.0, 1796828400), ev.TurnResult("", True, "error_during_execution")]
-    reply = await Orchestrator(FakeSignet(), FakeBrain(events), registry, store, Speaker()).handle_text("hi")
+    reply = await Orchestrator(FakeSignet(), FakeBrain(events), registry, store, Speaker()).handle_text("what is the news")
     assert reply.startswith("I've hit my usage limit")
 
 
 async def test_brain_failure_degrades_gracefully(registry, store):
     sig = FakeSignet()
-    reply = await Orchestrator(sig, FakeBrain(error=BrainError("dead")), registry, store, Speaker()).handle_text("hi")
+    reply = await Orchestrator(sig, FakeBrain(error=BrainError("dead")), registry, store, Speaker()).handle_text("what is the news")
     assert "train of thought" in reply and sig.log[-1] == ("state", "idle")
 
 
@@ -100,7 +104,7 @@ async def test_fast_path_failure_does_not_read_out_errors(registry, store, recor
 async def test_turn_waits_for_speech_before_idle(registry, store):
     sig, spk = FakeSignet(), Speaker()
     await Orchestrator(sig, FakeBrain([ev.TextDelta("All done here."), ev.TurnResult("", False, "success")]),
-                       registry, store, spk).handle_text("hi")
+                       registry, store, spk).handle_text("what is the news")
     assert spk.finished == 1 and sig.log[-1] == ("state", "idle")
 
 
@@ -117,3 +121,21 @@ async def test_click_activates_voice(registry, store):
     orch.on_activate = lambda: pressed.append(True)
     await orch.on_ui({"type": "activate"})
     assert pressed == [True]
+
+
+async def test_emotion_tags_drive_figurine_and_never_reach_subtitles_or_voice(registry, store):
+    deltas = ["<hap", "py> Morning, sleepyhead! ", "<wink> Did you dream", " of me? <dance> I did~"]
+    brain = FakeBrain([ev.TextDelta(d) for d in deltas] + [ev.TurnResult("", False, "success")])
+    sig, spk = FakeSignet(), Speaker()
+    reply = await Orchestrator(sig, brain, registry, store, spk).handle_text("say something sweet")
+    assert reply == "Morning, sleepyhead! Did you dream of me? I did~"
+    assert spk.said == ["Morning, sleepyhead!", "Did you dream of me?", "I did~"]
+    assert spk.emotions == ["happy", "wink", "wink"]          # unknown <dance> is ignored
+    assert all("<" not in e[2] for e in sig.log if e[0] == "sub")
+
+
+async def test_silent_speaker_still_sends_emotions(registry, store):
+    brain = FakeBrain([ev.TextDelta("<blush> Oh, you flatter me."), ev.TurnResult("", False, "success")])
+    sig = FakeSignet()
+    await Orchestrator(sig, brain, registry, store).handle_text("rate my outfit")
+    assert ("emote", "blush") in sig.log

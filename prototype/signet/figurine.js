@@ -4,7 +4,10 @@
 //   - blinking, breathing, weight shift, a small bow when she appears
 //   - head and eyes follow the mouse; state poses: listening leans in, thinking looks up, error droops
 //   - hair and dress move with the model's own physics (Bullet via ammo.js), if it loads
+//   - emotions: the core sends `emote` (from tags like <wink> in her reply); 21 face-and-body animations below
 // It reads ELYSIA's state from the page (body[data-state], --level, .hud) and never talks to the core.
+// Any MMD model works: model.js carries a profile mapping the parts we animate (head, wink, smile, ...) to that
+// model's own bone and expression names (written by tools/import_model.py). Missing parts are skipped.
 // Turned off with the LITE button (or M): everything is disposed, the signet comes back.
 import * as THREE from "three";
 import { MMDLoader } from "three/addons/loaders/MMDLoader.js";
@@ -19,10 +22,54 @@ const host = document.getElementById("figure");
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 const smooth = (x) => x * x * (3 - 2 * x);
-// Gestures she plays at random (seconds). CHEEK: right-arm pose that brings her index finger to her cheek.
-const GESTURES = { wink: { dur: 1.1 }, cheek: { dur: 2.6 }, tilt: { dur: 1.8 }, nod: { dur: 1.0 }, sparkle: { dur: 1.4 } };
-// Found by a numeric search against her bones (finger tip to cheek, joints in natural ranges).
-const CHEEK = { arm: [-2, 1.29, -1.09], elbow: [-1.01, 2.39, -.69], wrist: [-.61, .38, .62], curl: 1.1 };
+// Standard MMD names; a model's own profile (model.js) overrides them.
+const STD = {
+  bones: { center: "センター", groove: "グルーブ", upper: "上半身", upper2: "上半身2", neck: "首", head: "頭", eyes: "両目",
+           shoulder_l: "左肩", shoulder_r: "右肩", arm_l: "左腕", arm_r: "右腕", elbow_l: "左ひじ", elbow_r: "右ひじ",
+           wrist_l: "左手首", wrist_r: "右手首", thumb1_r: "右親指１", thumb2_r: "右親指２",
+           ...Object.fromEntries([["index", "人指"], ["middle", "中指"], ["ring", "薬指"], ["little", "小指"]]
+             .flatMap(([en, jp]) => [1, 2, 3].map(k => [`${en}${k}_r`, `右${jp}${"１２３"[k - 1]}`]))) },
+  morphs: { a: "あ", i: "い", u: "う", e: "え", o: "お", blink: "まばたき", wink: "ウィンク", wink_r: "ウィンク右", laugh: "笑い",
+            smile: "口角上げ", joy: "喜び", blush: "照れ", shy: "照れ", sparkle: "星目", heart: "はぁと", surprised: "びっくり",
+            smug: "にやり", troubled: "困る", sad: "悲しい", angry: "怒り", pout: "ω", half_eyes: "じと目" },
+  // right-arm pose that brings the index finger to the cheek (found by a numeric search for the first model)
+  cheek_pose: { arm: [-2, 1.29, -1.09], elbow: [-1.01, 2.39, -.69], wrist: [-.61, .38, .62], curl: 1.1 },
+  framing: { head_margin: 4.2, bottom: .56 },
+};
+const PROFILE = { ...STD, ...(MODEL && MODEL.profile || {}) };
+for (const k of ["bones", "morphs", "cheek_pose", "framing"]) PROFILE[k] = { ...STD[k], ...(MODEL?.profile?.[k] || {}) };
+const CHEEK = PROFILE.cheek_pose;
+// right hand raised beside her face, palm out, for a wave; the wrist wags (numeric search on the first model)
+const WAVE = { arm: [3.39, .32, -1.76], elbow: [.1, 3.08, -.9], wrist: [0, 0, 0], ...(PROFILE.wave_pose || {}) };
+
+// Emotions (same names as core/elysia/emotions.py). Each one, for `dur` seconds: face = expression weights,
+// and body moves: nod, tilt (head roll), cheek (finger to cheek), wave, bounce, shake (head), back (lean back),
+// lean (lean in), away (look away), droop (head down), chin (chin up), sway, up (look up).
+const EMOTES = {
+  smile:     { dur: 1.6, face: { smile: .7, joy: .25 }, tilt: .08 },
+  happy:     { dur: 1.8, face: { laugh: .85, smile: .7, joy: .5 }, tilt: .18, bounce: .35 },
+  laugh:     { dur: 2.0, face: { laugh: 1, joy: .8, a: .45 }, back: .5, bounce: .6 },
+  wink:      { dur: 1.2, face: { wink: 1, smug: .35, blush: .3, smile: .4 }, tilt: .1 },
+  excited:   { dur: 1.8, face: { sparkle: 1, joy: .8, smile: .6 }, bounce: 1 },
+  love:      { dur: 2.4, face: { heart: 1, blush: .6, smile: .6 }, sway: 1, tilt: .12 },
+  blush:     { dur: 2.2, face: { blush: 1, shy: .5, smile: .35 }, away: .5 },
+  shy:       { dur: 2.4, face: { shy: 1, blush: .7 }, away: 1, droop: .3 },
+  playful:   { dur: 1.8, face: { smug: .8, wink: 1, smile: .3 }, tilt: -.15, lean: .5 },
+  proud:     { dur: 2.0, face: { smile: .6, laugh: .6 }, chin: 1 },
+  surprised: { dur: 1.4, face: { surprised: 1, o: .55 }, back: 1 },
+  curious:   { dur: 2.0, face: { surprised: .3, smile: .25 }, tilt: .25, lean: 1 },
+  thinking:  { dur: 2.6, face: { troubled: .3 }, up: 1, cheek: .85 },
+  cheek:     { dur: 2.6, face: { blush: .8, smile: .4 }, cheek: 1, tilt: -.14 },
+  pout:      { dur: 2.0, face: { pout: 1, troubled: .4, angry: .25 }, away: .6 },
+  sad:       { dur: 2.6, face: { sad: 1, troubled: .5 }, droop: 1 },
+  sorry:     { dur: 2.2, face: { troubled: .8, sad: .3 }, droop: .5, nod: .6 },
+  worried:   { dur: 2.2, face: { troubled: .9 }, tilt: .1, lean: .3 },
+  sleepy:    { dur: 3.0, face: { blink: .62, smile: .2 }, tilt: .25, droop: .4 },
+  wave:      { dur: 2.4, face: { smile: .7, joy: .5 }, wave: 1 },
+  nod:       { dur: 1.0, face: { smile: .4 }, nod: 1 },
+};
+window.ELYSIA_EMOTES = Object.keys(EMOTES);   // for the page's test key
+const FACE_KEYS = [...new Set(Object.values(EMOTES).flatMap(e => Object.keys(e.face)))];
 const noise = (t, seed) => Math.sin(t * 1.3 + seed) * .5 + Math.sin(t * .71 + seed * 2.1) * .3 + Math.sin(t * 2.3 + seed * .7) * .2;
 
 let ammoPromise = null;
@@ -87,9 +134,9 @@ class Figure {
   }
 
   frame() {                         // half-body shot: waist to just above the head, measured from her bones
-    const head = this.mesh.skeleton.getBoneByName("頭");
-    const top = head ? head.getWorldPosition(new THREE.Vector3()).y + 4.2 : 22;
-    const bottom = top * .56;
+    const head = this.mesh.skeleton.getBoneByName(PROFILE.bones.head);
+    const top = head ? head.getWorldPosition(new THREE.Vector3()).y + PROFILE.framing.head_margin : 22;
+    const bottom = top * PROFILE.framing.bottom;
     const h = top - bottom, cy = bottom + h * .5;
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     this.camera.aspect = innerWidth / innerHeight;
@@ -102,14 +149,14 @@ class Figure {
     const sk = this.mesh.skeleton, dict = this.mesh.morphTargetDictionary;
     const bone = (n) => sk.getBoneByName(n) || null;
     this.b = {};
-    for (const n of ["センター", "グルーブ", "上半身", "上半身2", "首", "頭", "両目", "左肩", "右肩", "左腕", "右腕", "左ひじ", "右ひじ", "左手首", "右手首",
-                     "右人指１", "右人指２", "右人指３", "右中指１", "右中指２", "右中指３", "右薬指１", "右薬指２", "右薬指３", "右小指１", "右小指２", "右小指３", "右親指１", "右親指２"]) {
+    for (const [part, n] of Object.entries(PROFILE.bones)) {       // parts by role, whatever the model calls them
       const b = bone(n);
-      if (b) this.b[n] = { bone: b, q: b.quaternion.clone(), p: b.position.clone() };
+      if (b) this.b[part] = { bone: b, q: b.quaternion.clone(), p: b.position.clone() };
     }
-    this.m = (n) => dict[n] ?? dict[n + " "] ?? null;
+    const look = (n) => n == null ? null : dict[n] ?? dict[n + " "] ?? dict[n.trim()] ?? null;
+    this.m = (part) => look(PROFILE.morphs[part]);
     this.morph = {};                // current eased weights
-    this.vowel = "あ"; this.nextVowel = 0; this.blinkAt = 1.5; this.blinkT = -1;
+    this.vowel = "a"; this.nextVowel = 0; this.blinkAt = 1.5; this.blinkT = -1;
     this.look = { x: 0, y: 0 }; this.lean = 0; this.tilt = 0; this.upLook = 0; this.mouth = 0;
     this.gesture = null; this.nextGesture = 4; this.talkUntil = 0; this.lastGesture = "";
     this._e = new THREE.Euler(); this._q = new THREE.Quaternion();
@@ -128,23 +175,28 @@ class Figure {
     r.bone.quaternion.copy(r.q).multiply(this._q);
   }
 
-  setMorph(name, target, rate, dt) {
-    const i = this.m(name); if (i === null) return;
-    const v = ease(this.morph[name] ?? 0, target, rate, dt);
-    this.morph[name] = v;
-    this.mesh.morphTargetInfluences[i] = clamp(v, 0, 1);
+  setMorph(part, target, rate, dt) {   // two parts can share one morph (blush = shy): the larger wins this frame
+    const i = this.m(part); if (i === null) return;
+    const v = ease(this.morph[part] ?? 0, target, rate, dt);
+    this.morph[part] = v;
+    const cur = this.frameMorph[i] ?? 0;
+    this.frameMorph[i] = Math.max(cur, v);
+    this.mesh.morphTargetInfluences[i] = clamp(this.frameMorph[i], 0, 1);
   }
 
-  // ---- gestures: short, random flourishes layered on top of the idle motion ----
-  play(name, t) {                    // t omitted: starts on the next frame
-    if (GESTURES[name]) { this.gesture = { name, t0: t ?? null, dur: GESTURES[name].dur }; this.lastGesture = name; }
+  // ---- emotions: from the core (her emotion tags), or small random flourishes while she talks or idles ----
+  play(name, t, fromCore = false) {   // t omitted: starts on the next frame
+    if (!EMOTES[name]) return;
+    this.gesture = { name, t0: t ?? null, dur: EMOTES[name].dur, ...EMOTES[name] };
+    this.lastGesture = name;
+    if (fromCore) this.nextGesture = (this.now ?? 0) + EMOTES[name].dur + 3;   // let her own feeling breathe
   }
 
   pickGesture(t, st) {
-    if (this.gesture && t - this.gesture.t0 > this.gesture.dur) this.gesture = null;
+    if (this.gesture && this.gesture.t0 !== null && t - this.gesture.t0 > this.gesture.dur) this.gesture = null;
     if (this.gesture || t < this.nextGesture) return;
-    const pool = st === "speaking" ? ["wink", "cheek", "tilt", "nod", "sparkle", "wink", "tilt"]
-               : st === "idle" ? ["wink", "tilt", "cheek"] : [];
+    const pool = st === "speaking" ? ["wink", "cheek", "happy", "nod", "playful", "smile", "wink"]
+               : st === "idle" ? ["wink", "smile", "cheek"] : [];
     const options = pool.filter(n => n !== this.lastGesture);
     if (options.length) this.play(options[(Math.random() * options.length) | 0], t);
     this.nextGesture = t + (st === "speaking" ? 2.5 + Math.random() * 3 : 9 + Math.random() * 8);
@@ -160,6 +212,7 @@ class Figure {
 
   animate(t, dt) {
     this.now = t;
+    this.frameMorph = {};
     const st = body.dataset.state || "idle";
     let level = parseFloat(body.style.getPropertyValue("--level")) || 0;
     if (performance.now() - (window.__elysiaLevelAt || -1e9) < 600) this.sawAudio = true;
@@ -171,7 +224,9 @@ class Figure {
     this.pickGesture(t, st);
     const gs = this.gesture, gp = gs ? clamp((t - gs.t0) / gs.dur, 0, 1) : 0;
     const env = gs ? smooth(clamp(gp / .22, 0, 1)) * smooth(clamp((1 - gp) / .22, 0, 1)) : 0;
-    const G = (n) => (gs && gs.name === n && Number.isFinite(env) ? env : 0);
+    const E = Number.isFinite(env) ? env : 0;
+    const M = (k) => (gs && gs[k] ? gs[k] * E : 0);             // how much of a body move, right now
+    const wob = (f) => Math.sin(gp * Math.PI * f);              // oscillation over the gesture
     const appear = clamp((t - .2) / 1.6, 0, 1), bow = Math.sin(appear * Math.PI) * .32;   // small bow on arrival
 
     // where to look: the mouse, upward while thinking, straight at the owner while listening
@@ -187,39 +242,52 @@ class Figure {
     const talk = level;
     const nod = talk * Math.sin(t * 9) * .05 + talk * .03;
 
-    const c = this.b["センター"];
-    if (c) c.bone.position.copy(c.p).add(new THREE.Vector3(sway * .18, breath * .04 - this.lean * .6, 0));
-    this.pose("グルーブ", 0, sway * .05, sway * .015);
-    this.pose("上半身", breath * .012 + this.lean + bow, -this.look.x * .12, -sway * .02);
-    this.pose("上半身2", breath * .01, -this.look.x * .1, 0);
-    const gNod = G("nod") * Math.sin(gp * Math.PI * 4) * .12;
-    const gTilt = G("tilt") * .22 - G("cheek") * .14 + G("wink") * .1;    // cheek: lean into her hand
-    this.pose("首", this.look.y * .25 + nod + gNod, -this.look.x * .3, this.tilt * .4 + gTilt * .4);
-    this.pose("頭", this.look.y * .35 + nod * .6 + gNod * .6, -this.look.x * .4 - G("cheek") * .06, this.tilt * .6 + gTilt * .6 + noise(t * .3, 3) * .02);
-    this.pose("両目", this.look.y * .12, -this.look.x * .18, 0);
+    const hop = M("bounce") * Math.abs(wob(4)) * .35;
+    const swayE = M("sway") * wob(2) * .5;
+    const c = this.b.center;
+    if (c) c.bone.position.copy(c.p).add(new THREE.Vector3(sway * .18 + swayE, breath * .04 - this.lean * .6 + hop, 0));
+    this.pose("groove", 0, sway * .05, sway * .015 + swayE * .05);
+    const bodyPitch = M("lean") * .08 - M("back") * .09 + M("droop") * .05 - M("chin") * .03;
+    this.pose("upper", breath * .012 + this.lean + bow + bodyPitch, -this.look.x * .12, -sway * .02);
+    this.pose("upper2", breath * .01 + M("back") * -.04 + M("bounce") * wob(8) * .015, -this.look.x * .1, 0);
+    const gNod = M("nod") * wob(4) * .12;
+    const gTilt = M("tilt") * 1.2 + (gs && gs.cheek ? -.14 * M("cheek") : 0);       // cheek: lean into her hand
+    const gPitch = gNod + M("droop") * .22 - M("chin") * .14 - M("up") * .18 + M("away") * .1;
+    const gYaw = M("away") * .35 + M("shake") * wob(6) * .25 + M("up") * .15;
+    this.pose("neck", this.look.y * .25 + nod + gPitch * .45, -this.look.x * .3 + gYaw * .4, this.tilt * .4 + gTilt * .4);
+    this.pose("head", this.look.y * .35 + nod * .6 + gPitch * .55, -this.look.x * .4 - M("cheek") * .06 + gYaw * .6,
+              this.tilt * .6 + gTilt * .6 + noise(t * .3, 3) * .02);
+    this.pose("eyes", this.look.y * .12 - M("up") * .15 + M("away") * .1, -this.look.x * .18 + M("away") * .25, 0);
 
     // arms rest by her sides and swing a little; a soft gesture while she talks
     const g = talk * .5 + (st === "speaking" ? Math.max(0, noise(t * .8, 5)) * .12 : 0);
-    this.pose("左肩", 0, 0, -.04);
-    this.pose("右肩", 0, 0, .04);
-    this.pose("左腕", sway * .03, -.1, -.62 + breath * .015 + g * .15);
-    const ch = G("cheek");             // right hand up to her cheek, index finger out
-    this.poseMix("右腕", [-sway * .03, .1, .62 - breath * .015 - g * .25], CHEEK.arm, ch);
-    this.pose("左ひじ", 0, -.25 - g * .3, 0);
-    this.poseMix("右ひじ", [0, .25 + g * .6, 0], CHEEK.elbow, ch);
-    this.pose("左手首", 0, 0, .08);
-    this.poseMix("右手首", [0, 0, -.08 - g * .2], CHEEK.wrist, ch);
-    for (const f of ["中", "薬", "小"]) for (const k of ["１", "２", "３"]) this.pose(`右${f}指${k}`, 0, 0, ch * CHEEK.curl);
-    for (const k of ["１", "２"]) this.pose(`右親指${k}`, 0, ch * .5, 0);
+    const shrug = M("droop") * .06 + M("shy") * .04 - M("chin") * .03;
+    this.pose("shoulder_l", 0, 0, -.04 + shrug);
+    this.pose("shoulder_r", 0, 0, .04 - shrug);
+    this.pose("arm_l", sway * .03, -.1, -.62 + breath * .015 + g * .15);
+    const ch = M("cheek"), wv = M("wave");    // right hand: to her cheek (index finger out), or up to wave
+    const rest = { arm: [-sway * .03, .1, .62 - breath * .015 - g * .25], elbow: [0, .25 + g * .6, 0], wrist: [0, 0, -.08 - g * .2] };
+    const W = this.wavePose || WAVE;
+    const wave = { arm: W.arm, elbow: W.elbow, wrist: [W.wrist[0], W.wrist[1], W.wrist[2] + Math.sin(t * 11) * .35] };
+    const target = wv > ch ? wave : CHEEK, w = Math.max(ch, wv);
+    this.poseMix("arm_r", rest.arm, target.arm, w);
+    this.pose("elbow_l", 0, -.25 - g * .3, 0);
+    this.poseMix("elbow_r", rest.elbow, target.elbow, w);
+    this.pose("wrist_l", 0, 0, .08);
+    this.poseMix("wrist_r", rest.wrist, target.wrist, w);
+    for (const f of ["middle", "ring", "little"]) for (const k of [1, 2, 3]) this.pose(`${f}${k}_r`, 0, 0, ch * CHEEK.curl);
+    for (const k of [1, 2]) this.pose(`thumb${k}_r`, 0, ch * .5, 0);
 
     // mouth: vowel shapes follow the voice level
     if (talk > .06 && t > this.nextVowel) {
-      const vowels = ["あ", "あ", "い", "う", "え", "お"];
+      const vowels = ["a", "a", "i", "u", "e", "o"];
       this.vowel = vowels[(Math.random() * vowels.length) | 0];
       this.nextVowel = t + .07 + Math.random() * .08;
     }
     this.mouth = ease(this.mouth, clamp(talk * 1.5, 0, .9), 18, dt);
-    for (const v of ["あ", "い", "う", "え", "お"]) this.setMorph(v, v === this.vowel ? this.mouth : 0, 20, dt);
+    const face = {};                       // the emotion's expression, faded in and out
+    if (gs) for (const [k, v] of Object.entries(gs.face)) face[k] = v * E;
+    for (const v of ["a", "i", "u", "e", "o"]) this.setMorph(v, Math.max(v === this.vowel ? this.mouth : 0, face[v] || 0), 20, dt);
 
     // blinking: every 2-6 s, sometimes twice
     if (this.blinkT < 0 && t > this.blinkAt) this.blinkT = 0;
@@ -229,20 +297,22 @@ class Figure {
       blink = Math.sin(clamp(this.blinkT / .16, 0, 1) * Math.PI);
       if (this.blinkT > .16) { this.blinkT = -1; this.blinkAt = t + (Math.random() < .2 ? .18 : 2 + Math.random() * 4); }
     }
-    const i = this.m("まばたき"); if (i !== null) this.mesh.morphTargetInfluences[i] = (st === "error" ? .35 : blink) * (1 - G("wink")) * (1 - G("tilt"));
-    this.setMorph("ウィンク", G("wink") + G("cheek") * (gs && gs.wink ? 1 : 0), 14, dt);
-    this.setMorph("笑い", G("tilt") * .9, 10, dt);
-    this.setMorph("脸红", G("cheek") * .8 + G("wink") * .3, 6, dt);
-    this.setMorph("星目 ", G("sparkle"), 8, dt);
-    this.setMorph("にやり", G("wink") * .35, 8, dt);
+    const eyesBusy = Math.max(face.wink || 0, face.laugh || 0, face.half_eyes || 0);
+    const i = this.m("blink");
+    if (i !== null) this.mesh.morphTargetInfluences[i] = Math.max(st === "error" ? .35 : blink * (1 - eyesBusy), face.blink || 0);
 
-    // expression per state
-    const smile = st === "speaking" ? .45 : st === "idle" ? .3 : st === "listening" ? .2 : 0;
-    this.setMorph("口角上げ", smile, 3, dt);
-    this.setMorph("喜び", st === "speaking" ? .3 : 0, 3, dt);
-    this.setMorph("困る", st === "thinking" ? .35 : st === "error" ? .6 : 0, 3, dt);
-    this.setMorph("悲しい", st === "error" ? .4 : 0, 3, dt);
-    this.setMorph("照れ", st === "listening" ? .25 : 0, 2, dt);
+    // expression: a base per state, with the emotion on top
+    const base = {
+      smile: st === "speaking" ? .45 : st === "idle" ? .3 : st === "listening" ? .2 : 0,
+      joy: st === "speaking" ? .3 : 0,
+      troubled: st === "thinking" ? .35 : st === "error" ? .6 : 0,
+      sad: st === "error" ? .4 : 0,
+      shy: st === "listening" ? .25 : 0,
+    };
+    for (const k of new Set([...FACE_KEYS, ...Object.keys(base)])) {
+      if (["a", "i", "u", "e", "o", "blink"].includes(k)) continue;
+      this.setMorph(k, Math.max(base[k] || 0, face[k] || 0), k === "wink" ? 14 : 8, dt);
+    }
   }
 
   // ---- end of animate ----
@@ -279,6 +349,7 @@ class Figure {
 
 const figure = new Figure();
 addEventListener("elysia:subtitle", (e) => { if (e.detail.who === "elysia" && figure.mesh) figure.heard(e.detail.text, e.detail.turn); });
+addEventListener("elysia:emote", (e) => { if (figure.mesh) figure.play(e.detail.name, undefined, true); });
 if (new URLSearchParams(location.search).has("debug")) window.__figure = figure;
 const wanted = () => localStorage.getItem("elysia.model") !== "off";
 

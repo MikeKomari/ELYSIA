@@ -18,7 +18,7 @@
   - Two display modes: compact (floating orb) and HUD (full-screen overlay).
   - States: boot -> idle (infinite loop) -> listening -> thinking -> speaking -> error.
   Keyboard: 1 idle · 2 listening · 3 thinking · 4 speaking · 5 error · B replay boot
-            F toggle compact/HUD · S run demo conversation · D toggle this dev panel · M model / lite mode · , settings
+            F toggle compact/HUD · S run demo conversation · D toggle this dev panel · M model / lite mode · E try emotions · , settings
 -->
 <style>
   :root {
@@ -769,9 +769,9 @@
 
   /* ---------------- settings panel: saved to settings.yaml by the core, applied on restart ---------------- */
   const SET_LABELS = { mic_mode: "Microphone", stt_provider: "Hearing", whisper_model: "Whisper size", voice: "Voice",
-                       tts_provider: "Voice service", edge_voice: "Edge voice", brain: "Brain" };
+                       tts_provider: "Voice service", edge_voice: "Edge voice", kokoro_voice: "Offline voice", brain: "Brain" };
   const SET_NICE = { push_to_talk: "Push to talk (hotkey, click)", wake_word: "Wake word (always on)",
-                     whisper: "Whisper (local, free)", fish: "Fish Audio (paid key)", groq: "Groq (free key)", edge: "Edge (free)",
+                     whisper: "Whisper (local, free)", fish: "Fish Audio (paid key)", groq: "Groq (free key)", edge: "Edge (free, online)", kokoro: "Kokoro (free, offline)",
                      auto: "Auto (Claude, then backup)", claude: "Claude only", backup: "Backup only",
                      "tiny.en": "Tiny (fastest)", "base.en": "Base (recommended)", "small.en": "Small (most accurate)",
                      tiny: "Tiny, any language", base: "Base, any language", small: "Small, any language",
@@ -848,7 +848,17 @@
     else if (e.key.toLowerCase() === "s") demo();
     else if (e.key.toLowerCase() === "d") $("#dev").classList.toggle("hidden");
     else if (e.key.toLowerCase() === "m") toggleLite();
+    else if (e.key.toLowerCase() === "e") nextEmote();
   });
+  // E: try her emotions one by one (the core sends the same `emote` events from tags in her replies)
+  let emoteIx = -1;
+  function nextEmote() {
+    const names = window.ELYSIA_EMOTES || [];
+    if (!names.length) return;
+    emoteIx = (emoteIx + 1) % names.length;
+    $("#stateLabel").textContent = names[emoteIx].toUpperCase();
+    dispatchEvent(new CustomEvent("elysia:emote", { detail: { name: names[emoteIx] } }));
+  }
   setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], { hour12: false }); }, 1000);
 
   /* ---------------- live link to the core (contract: docs/api/ui-events.asyncapi.yaml) ---------------- */
@@ -882,6 +892,7 @@
         dispatchEvent(new CustomEvent("elysia:subtitle", { detail: { who: m.who, text: m.text, turn: m.turn_id } }));
         break;
       case "mode": setMode(m.mode); break;
+      case "emote": dispatchEvent(new CustomEvent("elysia:emote", { detail: { name: String(m.name) } })); break;
       case "settings":
         settingsMsg = m; window.__elysiaSpeechOut = m.speech_out;
         if (!setPanel.hidden) renderSettings();

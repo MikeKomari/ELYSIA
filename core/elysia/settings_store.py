@@ -21,6 +21,7 @@ from .ui_bridge import protocol
 
 EDGE_VOICES = ("en-US-AvaNeural", "en-US-AnaNeural", "en-US-AriaNeural", "en-US-EmmaNeural",
                "en-US-JennyNeural", "en-GB-SoniaNeural", "en-GB-MaisieNeural", "ja-JP-NanamiNeural")
+KOKORO_VOICES = ("af_heart", "af_bella", "af_nicole", "af_sky", "af_nova", "af_sarah", "bf_emma", "bf_isabella")
 
 EDITABLE: dict[str, tuple[Any, ...]] = {
     "voice": (True, False),
@@ -29,6 +30,7 @@ EDITABLE: dict[str, tuple[Any, ...]] = {
     "whisper_model": config.CHOICES["whisper_model"],
     "tts_provider": config.CHOICES["tts_provider"],
     "edge_voice": EDGE_VOICES,
+    "kokoro_voice": KOKORO_VOICES,
     "brain": ("auto", "claude", "backup"),
 }
 

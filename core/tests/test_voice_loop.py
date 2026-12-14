@@ -23,7 +23,7 @@ class FakeSynth:
     def __init__(self, name, fail=None, delay=0.0, rate=100):
         self.name, self.fail, self.delay, self.sample_rate, self.calls = name, fail, delay, rate, []
 
-    async def stream(self, text):
+    async def stream(self, text, tone=None):
         self.calls.append(text)
         if self.delay:
             await asyncio.sleep(self.delay)
