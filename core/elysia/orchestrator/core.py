@@ -9,7 +9,7 @@ import asyncio
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -39,6 +39,7 @@ class Signet(Protocol):
     async def task(self, task_id: str, title: str, status: str) -> None: ...
     def clear_tasks(self) -> None: ...
     async def emote(self, name: str) -> None: ...
+    async def mic(self, muted: bool) -> None: ...
 
 
 class Speaker(Protocol):
@@ -81,6 +82,8 @@ def task_title(name: str, args: dict[str, Any]) -> str:
         "WebSearch": f"Search: {str(args.get('query', ''))[:48]}",
         "web_search": f"Search: {str(args.get('query', ''))[:48]}",
         "WebFetch": "Read a web page",
+        "weather": "Check the weather",
+        "read_clipboard": "Read what you copied",
     }
     return titles.get(short, short.replace("_", " ").capitalize())
 
@@ -106,8 +109,12 @@ class Orchestrator:
         self._last_limit: RateLimit | None = None
         self.on_activate: Callable[[], None] | None = None   # set by the voice loop: click on the signet
         self.on_announce: Callable[[str], None] | None = None  # set by the console: show timer rings when typing
-        self.quick = quick or QuickTools(announce=self._announce, on_task=self._task)
+        self.quick = quick or QuickTools(announce=self._announce, on_task=self._task, store=store)
         self.phrases = phrases if phrases is not None else PhraseBook.load()
+        self._pokes: list[float] = []                 # when she was last clicked, for "that's enough poking"
+        self._poke: asyncio.Task | None = None
+        self.on_mute: Callable[[bool], None] | None = None        # set by the voice loop (R-16)
+        self.on_camera: Callable[[bool], Awaitable[None]] | None = None   # set by the camera watcher (ADR 0025)
 
     @property
     def busy(self) -> bool:
@@ -128,6 +135,50 @@ class Orchestrator:
                 self.on_activate()
             else:
                 log.info("activate pressed, but voice is off")
+        elif t == "poke":
+            self.poke(msg["area"])
+        elif t == "set_mic":
+            await self.set_mic(msg["muted"])
+        elif t == "set_camera":
+            if self.on_camera:
+                await self.on_camera(msg["on"])
+            else:
+                log.info("camera switch pressed, but no camera support is installed")
+
+    async def greet_back(self) -> None:
+        """The opt-in camera saw the owner come back. Skipped if she is already busy with them."""
+        reply = self.phrases.welcome()
+        if reply is None or self.busy or (self._poke and not self._poke.done()):
+            return
+        await self.say_line(reply.text, reply.emotion)
+
+    async def set_mic(self, muted: bool) -> None:
+        """The owner muted or unmuted her. Saved, so a restart (or sign-in autostart) keeps it."""
+        self.store.set_switch("mic_muted", muted)
+        if self.on_mute:
+            self.on_mute(muted)
+        await self.signet.mic(muted)
+
+    POKE_WINDOW = 20.0      # seconds
+    POKE_TOO_MUCH = 4       # this many pokes inside the window -> she pouts
+
+    def poke(self, area: str, now: float | None = None) -> asyncio.Task | None:
+        """The owner clicked part of her figurine. She reacts with a short fixed line, never the brain.
+
+        Ignored while she is busy with a turn or still reacting to the last poke, so clicks never cut her off.
+        """
+        if self.busy or (self._poke and not self._poke.done()):
+            return None
+        now = time.monotonic() if now is None else now
+        self._pokes = [t for t in self._pokes if now - t < self.POKE_WINDOW] + [now]
+        reply = self.phrases.touched(area, too_much=len(self._pokes) >= self.POKE_TOO_MUCH)
+        if reply is None:
+            return None
+        if len(self._pokes) >= self.POKE_TOO_MUCH:
+            self._pokes.clear()
+        logs.event(log, "poke", area=area)
+        self._poke = asyncio.create_task(self.say_line(reply.text, reply.emotion))
+        return self._poke
 
     def submit(self, text: str) -> asyncio.Task:
         """Start a turn; a new turn cancels one still running (the owner changed their mind)."""

@@ -68,13 +68,33 @@ class VoiceLoop:
         self._job: asyncio.Task | None = None
         self._frame_no = 0
         self._mic_wanted = asyncio.Event()   # push to talk: open the microphone
+        self.muted = False                   # R-16: the owner muted her; the microphone stays closed
+        self._unmuted = asyncio.Event()
+        self._unmuted.set()
 
     @property
     def push_to_talk(self) -> bool:
         return self.wake is None
 
+    # ---- mute (R-16): closes the microphone itself, not only ignores it ----
+    def set_muted(self, muted: bool) -> None:
+        self.muted = bool(muted)
+        if self.muted:
+            self._unmuted.clear()
+            self._pending_activation = False
+            self._mic_wanted.clear()
+            if self.mode == self.LISTENING:
+                self.mode = self.IDLE
+                asyncio.ensure_future(self.signet.set_state("idle"))
+        else:
+            self._unmuted.set()
+        logs.event(log, "mic_muted" if self.muted else "mic_unmuted")
+
     # ---- activation: hotkey (from its thread via call_soon_threadsafe), click, or wake word ----
     def activate(self) -> None:
+        if self.muted:
+            log.info("activate ignored: the microphone is muted")
+            return
         if self.mode == self.BUSY or self.conv.busy:
             # R-13: the hotkey or a click interrupts her; then she listens
             if self._job and not self._job.done():
@@ -91,10 +111,14 @@ class VoiceLoop:
             return
         warned = False
         while True:
+            await self._unmuted.wait()
             try:
-                async for frame in self.mic_factory().frames():
-                    warned = False
-                    await self._on_frame(frame)
+                async with contextlib.aclosing(self.mic_factory().frames()) as frames:
+                    async for frame in frames:
+                        if self.muted:
+                            break          # leaving the block closes the microphone
+                        warned = False
+                        await self._on_frame(frame)
             except AudioUnavailable as exc:
                 if not warned:
                     log.error("microphone: %s", exc)
@@ -112,6 +136,8 @@ class VoiceLoop:
             try:
                 async with contextlib.aclosing(self.mic_factory().frames()) as frames:
                     async for frame in frames:
+                        if self.muted:
+                            break
                         await self._on_frame(frame)
                         if self.mode != self.LISTENING and not self._pending_activation:
                             break          # leaving the block closes the microphone
@@ -177,6 +203,9 @@ class VoiceLoop:
                 if me is not None and me.cancelling():
                     raise          # we were cancelled (barge-in)
                 self.mode = self.IDLE   # the turn was replaced, e.g. by typed input
+                return
+            if self.muted:             # muted while she was answering: no follow-up window
+                self.mode = self.IDLE
                 return
             # R-03: a short window for a follow-up without the wake word
             await self._listen(EndpointConfig(**{**self.cfg.endpoint.__dict__,

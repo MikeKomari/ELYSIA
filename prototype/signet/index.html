@@ -384,6 +384,25 @@
   body.hud #setBtn { display: block; }
   #setBtn:hover, #setBtn[aria-expanded="true"] { color: var(--text); border-color: var(--lav); }
   #setBtn:focus-visible { outline: 2px solid var(--lav); outline-offset: 2px; }
+  /* mic mute (R-16) and opt-in camera (ADR 0025): shown only when the core is connected */
+  #micBtn, #camBtn { position: fixed; top: 58px; z-index: 6; display: none;
+    font: 600 11px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: .2em; color: var(--muted);
+    background: rgba(20,13,38,.6); border: 1px solid rgba(183,156,255,.3); border-radius: 999px; padding: 7px 12px; cursor: pointer; }
+  #micBtn { right: 384px; }
+  #camBtn { right: 506px; }
+  body.hud.live #micBtn, body.hud.live.cam-known #camBtn { display: block; }
+  #micBtn:hover, #camBtn:hover { color: var(--text); border-color: var(--lav); }
+  #micBtn:focus-visible, #camBtn:focus-visible { outline: 2px solid var(--lav); outline-offset: 2px; }
+  body.muted #micBtn { color: var(--danger); border-color: var(--danger); }
+  body.cam-on #camBtn { color: var(--ice); border-color: var(--ice); }
+  /* small badges on the orb, visible in both modes: mic muted, camera watching */
+  #badges { position: fixed; z-index: 8; display: flex; gap: 6px; pointer-events: none;
+    left: 50%; transform: translateX(-50%); bottom: 14px; }
+  body.hud #badges { bottom: 96px; }
+  #badges span { display: none; font: 600 10px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: .16em;
+    padding: 4px 8px; border-radius: 999px; background: rgba(11,7,22,.8); }
+  body.muted #badges .b-mic { display: block; color: var(--danger); border: 1px solid var(--danger); }
+  body.cam-on #badges .b-cam { display: block; color: var(--ice); border: 1px solid var(--ice); }
   #settings { position: fixed; right: 96px; top: 96px; z-index: 7; width: 372px; padding: 18px 20px 16px;
     background: rgba(18,12,29,.94); border: 1px solid rgba(183,156,255,.28); border-radius: 14px;
     box-shadow: 0 18px 50px rgba(0,0,0,.45); color: var(--text); font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
@@ -421,6 +440,10 @@
 <button id="liteBtn" type="button" aria-pressed="false"
         title="Lite mode unloads the 3D model and decorative effects to save power (M)">FULL MODE · M</button>
 
+<button id="micBtn" type="button" aria-pressed="false" title="Mute or unmute her microphone">MIC · ON</button>
+<button id="camBtn" type="button" aria-pressed="false"
+        title="Camera: lets her notice when you are back. Frames stay on this PC and are never saved.">CAMERA · OFF</button>
+<div id="badges" aria-live="polite"><span class="b-mic">MIC MUTED</span><span class="b-cam">● CAMERA ON</span></div>
 <button id="setBtn" type="button" aria-expanded="false" aria-controls="settings" title="Settings (,)">SETTINGS</button>
 <section id="settings" role="dialog" aria-label="Settings" hidden>
   <h2>SETTINGS</h2>
@@ -489,7 +512,8 @@
 <!-- Local only, git-ignored (ADR 0014). Create it with: python tools/import_model.py <model.zip> prototype/signet/assets/model -->
 <script src="assets/model/model.js"></script>
 <script type="importmap">
-  { "imports": { "three": "./vendor/three/build/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+  { "imports": { "three": "./vendor/three/build/three.module.min.js", "three/addons/": "./vendor/three/addons/",
+               "@pixiv/three-vrm": "./vendor/three-vrm/three-vrm.module.min.js" } }
 </script>
 <script type="module" src="figurine.js"></script>
 <script>
@@ -827,7 +851,13 @@
   $("#bMode").addEventListener("click", toggleMode);
   $("#bDemo").addEventListener("click", demo);
   const stage = $("#stage");
-  stage.addEventListener("click", () => {
+  stage.addEventListener("click", (e) => {
+    // click to interact: a click on her head, hair, cheek or hands gets a reaction; anywhere else talks to her
+    const area = e.detail > 0 && window.elysiaHitArea ? window.elysiaHitArea(e.clientX, e.clientY) : null;
+    if (area) {
+      if (LIVE) return send("poke", { area });
+      return dispatchEvent(new CustomEvent("elysia:emote", { detail: { name: { head: "happy", hair: "playful", cheek: "blush", hands: "shy" }[area] } }));
+    }
     if (LIVE) return send("activate");
     if (body.dataset.state === "idle") setState("listening"); else if (body.dataset.state === "listening") setState("idle");
   });
@@ -867,7 +897,9 @@
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({ v: 1, type, id: crypto.randomUUID(), ts: new Date().toISOString(), ...fields }));
   }
+  let subAt = 0;
   function showSub(who, text) {
+    subAt = performance.now();
     clearInterval(subTimer);
     $("#who").textContent = who === "user" ? "YOU" : "ELYSIA"; $("#who").dataset.who = who;
     const line = $("#line");
@@ -884,7 +916,10 @@
         if (m.state === "boot") { boot(); break; }
         clearTimeout(boot.t); body.classList.remove("booting"); setState(m.state);
         if (m.state === "error" && m.reason) showSub("elysia", m.reason);
-        if (m.state === "idle") setTimeout(() => { if (body.dataset.state === "idle") clearSubs(); }, 6000);
+        if (m.state === "idle") {        // clear the subtitle after 6 s, unless a newer line came in meanwhile
+          const shown = subAt;
+          setTimeout(() => { if (body.dataset.state === "idle" && subAt === shown) clearSubs(); }, 6000);
+        }
         break;
       case "level": body.style.setProperty("--level", m.l); if (m.l > .02) window.__elysiaLevelAt = performance.now(); break;
       case "subtitle":
@@ -892,6 +927,20 @@
         dispatchEvent(new CustomEvent("elysia:subtitle", { detail: { who: m.who, text: m.text, turn: m.turn_id } }));
         break;
       case "mode": setMode(m.mode); break;
+      case "mic":
+        body.classList.toggle("muted", !!m.muted);
+        micBtn.textContent = m.muted ? "MIC · MUTED" : "MIC · ON"; micBtn.setAttribute("aria-pressed", String(!!m.muted));
+        break;
+      case "camera":
+        body.classList.add("cam-known");
+        body.classList.toggle("cam-available", !!m.available);
+        body.classList.toggle("cam-on", !!m.on);
+        camBtn.textContent = m.on ? "CAMERA · ON" : "CAMERA · OFF"; camBtn.setAttribute("aria-pressed", String(!!m.on));
+        if (!m.available) camBtn.textContent = "CAMERA · N/A";
+        camBtn.title = m.reason || "Camera: lets her notice when you are back. Frames stay on this PC and are never saved.";
+        if (m.reason && camAsked) showSub("elysia", m.reason);
+        camAsked = false;
+        break;
       case "emote": dispatchEvent(new CustomEvent("elysia:emote", { detail: { name: String(m.name) } })); break;
       case "settings":
         settingsMsg = m; window.__elysiaSpeechOut = m.speech_out;
@@ -904,6 +953,10 @@
       }
     }
   }
+  const micBtn = $("#micBtn"), camBtn = $("#camBtn");
+  micBtn.addEventListener("click", () => send("set_mic", { muted: !body.classList.contains("muted") }));
+  let camAsked = false;          // show the reason only when the owner pressed the button
+  camBtn.addEventListener("click", () => { camAsked = true; send("set_camera", { on: !body.classList.contains("cam-on") }); });
   function connect() {
     ws = new WebSocket(`ws://127.0.0.1:${encodeURIComponent(Q.get("ws"))}/?token=${encodeURIComponent(Q.get("token") || "")}`);
     ws.onopen = () => { retry = 0; tasks.length = 0; renderTasks(); };

@@ -27,6 +27,7 @@ from .orchestrator.core import Orchestrator
 from .ui_bridge.server import UiBridge
 from .wake.hotkey import GlobalHotkey
 from . import console, envfile, voice_setup
+from .camera import Camera
 
 log = logging.getLogger("elysia")
 
@@ -46,7 +47,7 @@ async def run(dev: bool, open_page: bool = False) -> None:
     claude = ClaudeSession(settings.claude_command, settings.model, mcp_config, prompt,
                            paths.workspace_dir(), settings.turn_timeout_seconds)
     backup = ApiBrain(settings.backup_base_url, settings.backup_model, get_secret("nous_api_key"),
-                      ToolBox(registry, store, web_search=True), prompt)
+                      ToolBox(registry, store, web_search=True, weather_place=settings.weather_place), prompt)
     if settings.brain == "backup":
         brain = backup
     elif settings.brain == "claude" or not backup.configured:
@@ -69,6 +70,8 @@ async def run(dev: bool, open_page: bool = False) -> None:
     voice_task = None
     if voice.loop:
         orch.on_activate = voice.loop.activate
+        orch.on_mute = voice.loop.set_muted
+        voice.loop.set_muted(store.switch("mic_muted"))   # R-16: a mute survives a restart
         hotkey = GlobalHotkey([settings.hotkey, settings.hotkey_fallback], voice.loop.activate)
     settings_svc = SettingsService(paths.data_dir() / "settings.yaml", settings, bridge.show_settings,
                                    key_status=lambda: {k.removesuffix("_api_key"): bool(get_secret(k)) for k in KNOWN},
@@ -82,6 +85,10 @@ async def run(dev: bool, open_page: bool = False) -> None:
     bridge.on_inbound = route
     await bridge.start()
     await settings_svc.publish()
+    await bridge.mic(store.switch("mic_muted"))
+    camera = Camera(store, bridge.camera, orch.greet_back, settings.camera_device, settings.camera_away_minutes)
+    orch.on_camera = camera.set_on
+    await camera.start()                                   # off unless the owner switched it on (ADR 0025)
 
     print(console.banner(), flush=True)
     if dev:
@@ -95,6 +102,7 @@ async def run(dev: bool, open_page: bool = False) -> None:
     await bridge.set_state("boot")
     await asyncio.sleep(1.8)   # matches the signet's boot animation
     await bridge.set_state("idle")
+    restore = asyncio.create_task(orch.quick.restore())   # timers saved before the last shutdown  # noqa: F841
     if voice.loop:
         registered = await hotkey.start() if hotkey else None
         voice_task = asyncio.create_task(voice.loop.run())
@@ -118,6 +126,7 @@ async def run(dev: bool, open_page: bool = False) -> None:
             voice_task.cancel()
         if hotkey:
             hotkey.stop()
+        await camera.stop()
         await brain.stop()
         await bridge.stop()
         if orch.conversation_id:

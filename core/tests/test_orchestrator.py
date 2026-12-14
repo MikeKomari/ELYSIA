@@ -139,3 +139,58 @@ async def test_silent_speaker_still_sends_emotions(registry, store):
     sig = FakeSignet()
     await Orchestrator(sig, brain, registry, store).handle_text("rate my outfit")
     assert ("emote", "blush") in sig.log
+
+
+# ---------------- click to interact and mute ----------------
+async def _signet_with_mic():
+    sig = FakeSignet()
+
+    async def mic(muted):
+        sig.log.append(("mic", muted))
+    sig.mic = mic
+    return sig
+
+
+async def test_poke_says_a_touch_line_and_pouts_when_poked_too_often(registry, store):
+    sig, spk = FakeSignet(), Speaker()
+    orch = Orchestrator(sig, FakeBrain(), registry, store, spk)
+    cheek = orch.phrases.touch["cheek"]
+    await orch.poke("cheek", now=0.0)
+    assert spk.said[-1] in cheek.say and spk.emotions[-1] == cheek.emotion
+    for t in (1.0, 2.0):
+        await orch.poke("head", now=t)
+    await orch.poke("hair", now=3.0)                        # 4th poke in 20 s
+    assert spk.said[-1] in orch.phrases.touch["too_much"].say and spk.emotions[-1] == "pout"
+    await orch.poke("hands", now=4.0)                       # counter starts again
+    assert spk.said[-1] in orch.phrases.touch["hands"].say
+
+
+async def test_poke_never_cuts_her_off(registry, store):
+    import asyncio
+    sig, spk = FakeSignet(), Speaker()
+    orch = Orchestrator(sig, FakeBrain(), registry, store, spk)
+    orch._turn = asyncio.ensure_future(asyncio.sleep(1))
+    assert orch.poke("head") is None and spk.said == []
+    orch._turn.cancel()
+
+
+async def test_mute_is_saved_and_passed_to_the_voice_loop(registry, store):
+    sig = await _signet_with_mic()
+    orch, seen = Orchestrator(sig, FakeBrain(), registry, store, Speaker()), []
+    orch.on_mute = seen.append
+    await orch.on_ui({"type": "set_mic", "muted": True})
+    assert seen == [True] and ("mic", True) in sig.log and store.switch("mic_muted") is True
+    await orch.on_ui({"type": "set_mic", "muted": False})
+    assert store.switch("mic_muted") is False
+
+
+async def test_welcome_back_is_said_unless_she_is_busy(registry, store):
+    import asyncio
+    sig, spk = FakeSignet(), Speaker()
+    orch = Orchestrator(sig, FakeBrain(), registry, store, spk)
+    await orch.greet_back()
+    assert spk.said[-1] in orch.phrases.welcome_back.say and spk.emotions[-1] == "excited"
+    orch._turn = asyncio.ensure_future(asyncio.sleep(1))
+    await orch.greet_back()
+    assert len(spk.said) == 1
+    orch._turn.cancel()

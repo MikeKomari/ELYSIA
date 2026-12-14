@@ -20,7 +20,7 @@ if not exist "core\.venv\Scripts\python.exe" (
 )
 set "VPY=core\.venv\Scripts\python.exe"
 rem Always "python -m pip": Windows Application Control can block pip.exe.
-"%VPY%" -m pip install --disable-pip-version-check -q -e ".\core[voice,assets]" || goto :fail
+"%VPY%" -m pip install --disable-pip-version-check -q -e ".\core[voice,assets,camera]" || goto :fail
 
 echo [3/4] Your settings file (.env)...
 if not exist ".env" (

@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MEMORY_KINDS = ("preference", "fact", "person", "topic")
 TASK_STATUSES = ("pending", "running", "done", "blocked")
 
@@ -56,6 +56,20 @@ _MIGRATIONS: dict[int, str] = {
         status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'done', 'blocked')),
         updated_at TEXT NOT NULL,
         PRIMARY KEY (conversation_id, id)
+    );
+    """,
+    2: """
+    CREATE TABLE timer (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        due_ts REAL NOT NULL,
+        ring_text TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE switch (
+        name TEXT PRIMARY KEY,
+        value INTEGER NOT NULL CHECK (value IN (0, 1)),
+        updated_at TEXT NOT NULL
     );
     """,
 }
@@ -236,3 +250,29 @@ class MemoryStore:
                updated_at=excluded.updated_at""",
             (task_id, conversation_id, title, status, _now()),
         )
+
+    # ---- timers and alarms (quick tools): kept so they survive a restart ----
+    @_locked
+    def add_timer(self, timer_id: str, title: str, due_ts: float, ring_text: str) -> None:
+        self.db.execute("INSERT OR REPLACE INTO timer (id, title, due_ts, ring_text, created_at) VALUES (?, ?, ?, ?, ?)",
+                        (timer_id, title, due_ts, ring_text, _now()))
+
+    @_locked
+    def remove_timer(self, timer_id: str) -> None:
+        self.db.execute("DELETE FROM timer WHERE id = ?", (timer_id,))
+
+    @_locked
+    def timers(self) -> list[dict]:
+        rows = self.db.execute("SELECT id, title, due_ts, ring_text FROM timer ORDER BY due_ts").fetchall()
+        return [dict(r) for r in rows]
+
+    # ---- owner's on/off switches (mic muted, camera on): kept so a restart never flips them ----
+    @_locked
+    def set_switch(self, name: str, value: bool) -> None:
+        self.db.execute("INSERT OR REPLACE INTO switch (name, value, updated_at) VALUES (?, ?, ?)",
+                        (name, int(bool(value)), _now()))
+
+    @_locked
+    def switch(self, name: str, default: bool = False) -> bool:
+        row = self.db.execute("SELECT value FROM switch WHERE name = ?", (name,)).fetchone()
+        return default if row is None else bool(row[0])

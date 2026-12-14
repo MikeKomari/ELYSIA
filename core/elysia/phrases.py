@@ -45,9 +45,15 @@ class Reply:
     emotion: str
 
 
+TOUCH_AREAS = ("head", "hair", "cheek", "hands")
+
+
 class PhraseBook:
-    def __init__(self, items: list[Phrase], pick=random.choice):
+    def __init__(self, items: list[Phrase], pick=random.choice, touch: dict[str, Phrase] | None = None,
+                 welcome_back: Phrase | None = None):
         self.items = items
+        self.touch = touch or {}        # area (or "too_much") -> lines she says when that part is clicked
+        self.welcome_back = welcome_back  # the camera saw the owner come back
         self._pick = pick
         self._index = {h: p for p in items for h in p.heard}
 
@@ -55,18 +61,37 @@ class PhraseBook:
     def load(cls, path: Path | None = None) -> "PhraseBook":
         text = path.read_text(encoding="utf-8") if path else \
             (resources.files("elysia.defaults") / "phrases.yaml").read_text(encoding="utf-8")
+        data = yaml.safe_load(text) or {}
         items = []
-        for raw in (yaml.safe_load(text) or {}).get("phrases", []):
+        for raw in data.get("phrases", []):
             emotion = emotions.known(raw.get("emotion")) or emotions.DEFAULT
             items.append(Phrase(tuple(normalise(h) for h in raw["heard"]), tuple(raw["say"]), emotion))
-        return cls(items)
+        touch = {}
+        for area, raw in (data.get("touch") or {}).items():
+            if area in (*TOUCH_AREAS, "too_much") and raw.get("say"):
+                touch[area] = Phrase((), tuple(raw["say"]), emotions.known(raw.get("emotion")) or emotions.DEFAULT)
+        wb = data.get("welcome_back") or {}
+        welcome = Phrase((), tuple(wb["say"]), emotions.known(wb.get("emotion")) or emotions.DEFAULT) \
+            if wb.get("say") else None
+        return cls(items, touch=touch, welcome_back=welcome)
 
     def match(self, text: str) -> Reply | None:
         p = self._index.get(normalise(text))
         return Reply(self._pick(p.say), p.emotion) if p else None
 
+    def touched(self, area: str, too_much: bool = False) -> Reply | None:
+        p = self.touch.get("too_much") if too_much else None
+        p = p or self.touch.get(area)
+        return Reply(self._pick(p.say), p.emotion) if p else None
+
+    def welcome(self) -> Reply | None:
+        p = self.welcome_back
+        return Reply(self._pick(p.say), p.emotion) if p else None
+
     def lines(self) -> list[tuple[str, str]]:
-        return [(line, p.emotion) for p in self.items for line in p.say]
+        extra = [self.welcome_back] if self.welcome_back else []
+        pairs = [(line, p.emotion) for p in (*self.items, *self.touch.values(), *extra) for line in p.say]
+        return list(dict.fromkeys(pairs))        # one clip per line, even when two lists share it
 
 
 def _name(text: str, emotion: str) -> str:

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELYSIA · Emotion gallery</title>
+<!--
+  Demo page: scroll through every emotion she can show. The one in the middle of the list plays on her figurine,
+  again and again while it stays there. Click a card to replay it; arrow keys or J/K step through the list.
+  Sound effects are made in the browser (Web Audio), no audio files. Off by default; the SOUND button (or S) toggles
+  them and the page remembers your choice. Needs the 3D model (assets/model/, local only, ADR 0014) and http:
+  run "python -m elysia --dev" and open /gallery.html on the same port, or any static server in this folder.
+-->
+<style>
+  :root { --bg: #0b0716; --lav: #b79cff; --lav-hi: #d9caff; --lav-lo: #7d5ad8; --pink: #f4a6d7; --ice: #8fe3ff;
+          --text: #ece6ff; --dim: #9a8fb8; font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; background: radial-gradient(ellipse at 30% 40%, #1d1233 0%, var(--bg) 70%); color: var(--text); }
+  #figure { position: fixed; top: 0; left: -20vw; width: 100vw; height: 100vh; pointer-events: none; }
+  header { position: fixed; top: 22px; left: 28px; right: 28px; display: flex; align-items: center; gap: 16px; z-index: 5; pointer-events: none; }
+  header h1 { margin: 0; font-size: 13px; letter-spacing: .32em; color: var(--lav-hi); font-weight: 600; }
+  header .now { font-size: 13px; letter-spacing: .25em; color: var(--pink); }
+  header button { pointer-events: auto; margin-left: auto; background: #140c26cc; color: var(--lav-hi); border: 1px solid var(--lav-lo);
+                  border-radius: 999px; padding: 7px 16px; font: 600 11px/1 ui-monospace, monospace; letter-spacing: .2em; cursor: pointer; }
+  header button[aria-pressed="true"] { border-color: var(--pink); color: var(--pink); box-shadow: 0 0 12px #f4a6d755; }
+  #list { position: fixed; top: 0; right: 0; width: min(440px, 44vw); height: 100vh; overflow-y: auto; scroll-snap-type: y mandatory;
+          padding: 0 28px; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--lav-lo) transparent;
+          mask-image: linear-gradient(transparent 0, #000 22%, #000 78%, transparent 100%); }
+  .pad { height: 42vh; }
+  .card { scroll-snap-align: center; margin: 14px 0; padding: 18px 20px; border: 1px solid #b79cff33; border-radius: 14px;
+          background: #140c2699; cursor: pointer; transition: transform .25s, border-color .25s, opacity .25s; opacity: .45; }
+  .card.on { opacity: 1; border-color: var(--pink); transform: scale(1.03); box-shadow: 0 0 24px #f4a6d733; }
+  .card b { display: block; font-size: 18px; letter-spacing: .12em; text-transform: uppercase; color: var(--lav-hi); }
+  .card span { display: block; margin-top: 6px; font-size: 13px; color: var(--dim); }
+  .card code { color: var(--ice); font-size: 12px; }
+  #none { position: fixed; left: 8vw; top: 45vh; width: 40vw; color: var(--dim); font-size: 14px; line-height: 1.6; display: none; }
+  body.figure-none #none, body.figure-failed #none { display: block; }
+  footer { position: fixed; left: 28px; bottom: 20px; font-size: 12px; color: var(--dim); letter-spacing: .08em;
+           background: #0b0716cc; padding: 6px 12px; border-radius: 999px; z-index: 5; }
+  @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+</style>
+</head>
+<body class="hud" data-state="idle">
+<div id="figure" aria-hidden="true"></div>
+<header>
+  <h1>ELYSIA · EMOTIONS</h1><span class="now" id="now" aria-live="polite"></span>
+  <button id="sound" type="button" aria-pressed="false" title="Sound effects (S)">SOUND · OFF</button>
+</header>
+<div id="none">Her 3D model isn't here, so there is nothing to animate. Import it with
+  <code>python tools/import_model.py &lt;model.zip&gt; prototype/signet/assets/model</code>, and open this page over http.</div>
+<main id="list" aria-label="Emotions"><div class="pad"></div><div class="pad"></div></main>
+<footer>Scroll, or ↑ ↓ · click a card to replay · S sound</footer>
+
+<!-- Local only, git-ignored (ADR 0014) -->
+<script src="assets/model/model.js"></script>
+<script type="importmap">
+  { "imports": { "three": "./vendor/three/build/three.module.min.js", "three/addons/": "./vendor/three/addons/",
+               "@pixiv/three-vrm": "./vendor/three-vrm/three-vrm.module.min.js" } }
+</script>
+<script type="module" src="figurine.js"></script>
+<script>
+(() => {
+  "use strict";
+  // What each emotion looks like and the tag the brain writes for it (names match core/elysia/emotions.py).
+  const ABOUT = {
+    smile: "A soft, easy smile.", happy: "Bright laugh-eyes, a little bounce.", laugh: "Leans back laughing.",
+    wink: "A sly wink.", excited: "Starry eyes, bouncing.", love: "Heart eyes, swaying.", blush: "Blushes and looks away.",
+    shy: "Looks down, very shy.", playful: "Smug wink, leans in.", proud: "Chin up, pleased with herself.",
+    surprised: "Wide eyes, leans back.", curious: "Head tilt, leans in.", thinking: "Looks up, finger to her cheek.",
+    cheek: "Finger to her cheek, a little coy.", pout: "Pouts and turns away.", sad: "Head down, sad eyes.",
+    sorry: "Apologetic nod.", worried: "Troubled brow.", sleepy: "Half-closed eyes, drooping.", wave: "Waves hello.",
+    nod: "A quick nod.",
+  };
+  const $ = (s) => document.querySelector(s);
+  const list = $("#list"), pad = list.lastElementChild;
+  let names = [], current = null, replay = null;
+
+  // ---------------- sound effects (Web Audio, made on the fly) ----------------
+  let ctx = null, soundOn = localStorage.getItem("elysia.gallery.sound") === "on";
+  const btn = $("#sound");
+  function showSound() { btn.textContent = `SOUND · ${soundOn ? "ON" : "OFF"}`; btn.setAttribute("aria-pressed", soundOn); }
+  function toggleSound() {
+    soundOn = !soundOn; localStorage.setItem("elysia.gallery.sound", soundOn ? "on" : "off"); showSound();
+    if (soundOn) { ctx ??= new AudioContext(); ctx.resume(); sfx(current); }
+  }
+  btn.addEventListener("click", toggleSound);
+  // tone(start offset s, frequency Hz, length s, wave, volume, glide-to Hz)
+  function tone(at, f, len, type = "sine", vol = .18, to = null) {
+    const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + len);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + len + .02);
+  }
+  const arp = (notes, step, len, type, vol) => notes.forEach((f, i) => tone(i * step, f, len, type, vol));
+  const SFX = {
+    smile:     () => tone(0, 880, .35, "sine", .12),
+    happy:     () => arp([660, 880, 1100], .07, .22, "triangle", .14),
+    laugh:     () => [0, .12, .24, .36].forEach((d, i) => tone(d, 740 - i * 40, .1, "triangle", .14, 980 - i * 40)),
+    wink:      () => { tone(0, 1400, .12, "sine", .12, 2200); tone(.1, 2600, .18, "sine", .08); },
+    excited:   () => arp([784, 988, 1175, 1568, 1976], .05, .18, "triangle", .12),
+    love:      () => { tone(0, 523, .5, "sine", .14); tone(.18, 659, .6, "sine", .12); tone(.36, 784, .8, "sine", .1); },
+    blush:     () => tone(0, 500, .45, "sine", .12, 900),
+    shy:       () => tone(0, 700, .5, "sine", .08, 420),
+    playful:   () => { tone(0, 600, .12, "square", .05, 900); tone(.14, 900, .14, "square", .05, 600); },
+    proud:     () => arp([523, 659, 784, 1047], .09, .3, "triangle", .13),
+    surprised: () => tone(0, 400, .25, "sawtooth", .07, 1400),
+    curious:   () => { tone(0, 700, .15, "sine", .12); tone(.17, 700, .25, "sine", .12, 1050); },
+    thinking:  () => [0, .2, .4].forEach((d) => tone(d, 1200, .08, "sine", .07)),
+    cheek:     () => tone(0, 900, .1, "triangle", .14, 1500),
+    pout:      () => tone(0, 330, .35, "square", .05, 260),
+    sad:       () => { tone(0, 440, .5, "sine", .12, 370); tone(.35, 370, .7, "sine", .1, 311); },
+    sorry:     () => { tone(0, 587, .3, "sine", .11); tone(.25, 494, .5, "sine", .1); },
+    worried:   () => [0, .14, .28].forEach((d, i) => tone(d, 520 - i * 20, .12, "triangle", .08)),
+    sleepy:    () => tone(0, 300, 1.1, "sine", .1, 180),
+    wave:      () => [0, .16, .32].forEach((d) => tone(d, 1046, .14, "sine", .1, 1318)),
+    nod:       () => tone(0, 220, .12, "sine", .2, 160),
+  };
+  function sfx(name) { if (soundOn && ctx && name && SFX[name]) { try { SFX[name](); } catch { /* audio is a nice-to-have */ } } }
+
+  // ---------------- cards and playback ----------------
+  function play(name) {
+    current = name;
+    $("#now").textContent = name.toUpperCase();
+    document.querySelectorAll(".card").forEach((c) => c.classList.toggle("on", c.dataset.name === name));
+    dispatchEvent(new CustomEvent("elysia:emote", { detail: { name } }));   // figurine.js plays it
+    sfx(name);
+    clearTimeout(replay);
+    replay = setTimeout(() => play(name), (((window.ELYSIA_EMOTE_SECONDS || {})[name] || 2) + 1.4) * 1000);   // loop while it is the one in view
+  }
+  function build() {
+    names = window.ELYSIA_EMOTES || Object.keys(ABOUT);
+    for (const n of names) {
+      const c = document.createElement("div");
+      c.className = "card"; c.dataset.name = n; c.tabIndex = 0;
+      c.innerHTML = `<b></b><span></span><span><code></code></span>`;
+      c.querySelector("b").textContent = n;
+      c.querySelector("span").textContent = ABOUT[n] || "";
+      c.querySelector("code").textContent = `<${n}>`;
+      c.addEventListener("click", () => { c.scrollIntoView({ behavior: "smooth", block: "center" }); play(n); });
+      list.insertBefore(c, pad);
+    }
+    // the card nearest the middle of the list is the one she plays
+    let t = null;
+    list.addEventListener("scroll", () => { clearTimeout(t); t = setTimeout(pickMiddle, 120); });
+    pickMiddle();
+  }
+  function pickMiddle() {
+    const mid = list.getBoundingClientRect().top + list.clientHeight / 2;
+    let best = null, d = Infinity;
+    for (const c of document.querySelectorAll(".card")) {
+      const r = c.getBoundingClientRect(), k = Math.abs(r.top + r.height / 2 - mid);
+      if (k < d) { d = k; best = c; }
+    }
+    if (best && best.dataset.name !== current) play(best.dataset.name);
+  }
+  let aim = -1;                                    // where arrow keys are heading, so fast presses add up
+  function step(dir) {
+    const from = aim >= 0 ? aim : names.indexOf(current);
+    const i = aim = Math.max(0, Math.min(names.length - 1, from + dir));
+    clearTimeout(step.t); step.t = setTimeout(() => { aim = -1; }, 900);
+    document.querySelector(`.card[data-name="${names[i]}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (k === "arrowdown" || k === "j") { e.preventDefault(); step(1); }
+    else if (k === "arrowup" || k === "k") { e.preventDefault(); step(-1); }
+    else if (k === "s") toggleSound();
+    else if (k === "enter" && document.activeElement?.classList.contains("card")) document.activeElement.click();
+  });
+  // the wheel scrolls the list wherever the pointer is (over her too)
+  addEventListener("wheel", (e) => { if (!list.contains(e.target)) list.scrollBy({ top: e.deltaY }); }, { passive: true });
+  showSound();
+  // first gesture unlocks audio (browsers block sound until the page is touched)
+  addEventListener("pointerdown", () => { if (soundOn) { ctx ??= new AudioContext(); ctx.resume(); } }, { once: true });
+  // wait for figurine.js (a module, runs after this) to publish the emotion list, then wait for her to appear
+  addEventListener("load", () => {
+    build();
+    if (current) {
+      const again = () => document.body.classList.contains("figure-ready") ? play(current) : setTimeout(again, 300);
+      again();
+    }
+  });
+})();
+</script>
+</body>
+</html>

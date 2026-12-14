@@ -83,7 +83,7 @@ async def test_bridge_sends_settings_to_a_new_ui():
     try:
         await b.show_settings(protocol.settings({"brain": "auto"}, {}, {}, True, False))
         async with connect(b.url) as ws:
-            types = [json.loads(await asyncio.wait_for(ws.recv(), 2))["type"] for _ in range(3)]
-        assert types == ["mode", "state", "settings"]
+            types = [json.loads(await asyncio.wait_for(ws.recv(), 2))["type"] for _ in range(4)]
+        assert types == ["mode", "state", "mic", "settings"]
     finally:
         await b.stop()

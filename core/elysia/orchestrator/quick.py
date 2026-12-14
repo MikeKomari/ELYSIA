@@ -2,7 +2,8 @@
 
 Only whole, short sentences match (with an optional "hey Elysia", "please", "can you"), so a real question
 that happens to mention the time ("what time does the shop close?") still goes to the brain.
-Timers and alarms live in memory: they are lost if ELYSIA restarts (failure-modes 'Quick tools').
+Timers and alarms are saved in the memory database, so they survive a restart: one that came due while ELYSIA
+was off is announced at the next start (up to 12 hours late; older ones are dropped quietly).
 """
 from __future__ import annotations
 
@@ -138,8 +139,10 @@ class QuickTools:
 
     def __init__(self, announce: Announce, on_task: TaskUpdate | None = None,
                  now: Callable[[], datetime] = datetime.now, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-                 media=media_control, battery=system.battery, memory=system.memory, lock=system.lock_screen):
+                 media=media_control, battery=system.battery, memory=system.memory, lock=system.lock_screen,
+                 store=None):
         self.announce, self.on_task, self.now, self.sleep = announce, on_task, now, sleep
+        self.store = store              # MemoryStore (or None: timers in memory only)
         self.media, self.battery, self.memory, self.lock = media, battery, memory, lock
         self.timers: dict[str, Timer] = {}
 
@@ -233,11 +236,47 @@ class QuickTools:
         day = "tomorrow " if due.date() != now.date() else ""
         return QuickReply(f"Alarm set for {day}{when}.", "wink", "alarm")
 
-    def _schedule(self, title: str, due: datetime, ring_text: str) -> None:
-        timer = Timer(str(uuid.uuid4()), title, due, ring_text)
+    def _schedule(self, title: str, due: datetime, ring_text: str, timer_id: str | None = None,
+                  save: bool = True) -> None:
+        timer = Timer(timer_id or str(uuid.uuid4()), title, due, ring_text)
         self.timers[timer.id] = timer
+        if save and self.store:
+            self._persist(lambda: self.store.add_timer(timer.id, title, due.timestamp(), ring_text))
         timer.task = asyncio.ensure_future(self._run(timer))
         logs.event(log, "timer_set", title=title, seconds=int((due - self.now()).total_seconds()))
+
+    def _persist(self, op) -> None:
+        try:
+            op()
+        except Exception as exc:     # a full or locked database must not cost the timer itself
+            log.warning("could not save timer change: %s", exc)
+
+    MISSED_LIMIT = timedelta(hours=12)
+
+    async def restore(self) -> int:
+        """Re-arm saved timers after a restart; announce the ones that came due while ELYSIA was off."""
+        if not self.store:
+            return 0
+        try:
+            saved = self.store.timers()
+        except Exception as exc:
+            log.warning("could not read saved timers: %s", exc)
+            return 0
+        now = self.now()
+        missed = []
+        for row in saved:
+            due = datetime.fromtimestamp(row["due_ts"])
+            if due > now:
+                self._schedule(row["title"], due, row["ring_text"], row["id"], save=False)
+                continue
+            self._persist(lambda r=row: self.store.remove_timer(r["id"]))
+            if now - due <= self.MISSED_LIMIT:
+                missed.append(row["title"].split(" · ")[-1] if " · " in row["title"] else row["title"])
+        if missed:
+            what = missed[0] if len(missed) == 1 else f"{len(missed)} timers"
+            await self.announce(f"While I was away, {what} came due. Sorry I missed it~", "sorry")
+        logs.event(log, "timers_restored", rearmed=len(saved) - len(missed), missed=len(missed))
+        return len(saved)
 
     async def _run(self, timer: Timer) -> None:
         try:
@@ -245,6 +284,8 @@ class QuickTools:
                 await self.on_task(timer.id, timer.title, "running")
             await self.sleep(max(0.0, (timer.due - self.now()).total_seconds()))
             self.timers.pop(timer.id, None)
+            if self.store:
+                self._persist(lambda: self.store.remove_timer(timer.id))
             if self.on_task:
                 await self.on_task(timer.id, timer.title, "done")
             await self.announce(timer.ring_text, "excited")
@@ -262,6 +303,8 @@ class QuickTools:
         for timer in list(self.timers.values()):
             if timer.task:
                 timer.task.cancel()
+            if self.store:
+                self._persist(lambda t=timer: self.store.remove_timer(t.id))
         self.timers.clear()
         return QuickReply("Cancelled." if n == 1 else f"All {n} cancelled.", "smile", "timer")
 

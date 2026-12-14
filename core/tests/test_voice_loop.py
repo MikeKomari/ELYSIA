@@ -276,3 +276,25 @@ async def test_missing_microphone_shows_error_and_retries():
     except asyncio.CancelledError:
         pass
     assert ("error", "mic") in sig.states and conv.lines == [CANT_HEAR] and sleeps == [10.0, 10.0]
+
+
+async def test_mute_closes_the_microphone_and_ignores_activation():
+    opened = []
+
+    class CountingMic(FakeMic):
+        async def frames(self):
+            opened.append(1)
+            async for f in super().frames():
+                yield f
+    conv, sig, stt = FakeConv(), FakeSignet(), FakeStt()
+    loop = VoiceLoop(conv, sig, lambda: CountingMic([WAKE] + [VOICE] * 6 + [SILENCE] * 30), vad, stt, FakeWake(), CFG)
+    loop.set_muted(True)
+    task = asyncio.create_task(loop.run())
+    await asyncio.sleep(0.2)
+    loop.activate()
+    await asyncio.sleep(0.1)
+    assert opened == [] and conv.submitted == [] and stt.audio == []
+    loop.set_muted(False)
+    await asyncio.sleep(0.3)
+    task.cancel()
+    assert opened == [1] and conv.submitted == ["open spotify"]

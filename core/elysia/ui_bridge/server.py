@@ -56,6 +56,8 @@ class UiBridge:
         self._mode = protocol.mode("hud")
         self._tasks: dict[str, dict[str, Any]] = {}
         self._settings: dict[str, Any] | None = None
+        self._mic = protocol.mic(False)
+        self._camera: dict[str, Any] | None = None
 
     # ---- lifecycle ----
     async def start(self) -> None:
@@ -108,9 +110,18 @@ class UiBridge:
         ctype = STATIC_TYPES.get(target.suffix.lower()) or mimetypes.guess_type(target.name)[0] \
             or "application/octet-stream"
         body = target.read_bytes()
-        return Response(200, "OK", Headers([("Content-Type", ctype), ("Content-Length", str(len(body))),
-                                            ("Cache-Control", "no-store"),
-                                            ("X-Content-Type-Options", "nosniff")]), body)
+        headers = [("Content-Type", ctype), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
+                   ("X-Content-Type-Options", "nosniff")]
+        if target.suffix.lower() == ".html":
+            headers.append(("Content-Security-Policy", self._csp()))
+        return Response(200, "OK", Headers(headers), body)
+
+    def _csp(self) -> str:
+        """Only this page's own files and its WebSocket to this core. Nothing remote."""
+        return ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+                f"connect-src 'self' blob: ws://127.0.0.1:{self.port}; "
+                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 
     # ---- connections ----
     async def _handle(self, ws: ServerConnection) -> None:
@@ -138,7 +149,8 @@ class UiBridge:
 
     def _snapshot(self) -> list[dict[str, Any]]:
         open_tasks = [t for t in self._tasks.values() if t["status"] != "done"]
-        return [self._mode, self._state, *open_tasks] + ([self._settings] if self._settings else [])
+        return [self._mode, self._state, self._mic, *open_tasks] + \
+            [m for m in (self._camera, self._settings) if m]
 
     async def _broadcast(self, msg: dict[str, Any]) -> None:
         if not self._clients:
@@ -184,6 +196,14 @@ class UiBridge:
     async def show_settings(self, msg: dict[str, Any]) -> None:
         self._settings = msg
         await self._broadcast(msg)
+
+    async def mic(self, muted: bool) -> None:
+        self._mic = protocol.mic(muted)
+        await self._broadcast(self._mic)
+
+    async def camera(self, on: bool, available: bool, reason: str | None = None) -> None:
+        self._camera = protocol.camera(on, available, reason)
+        await self._broadcast(self._camera)
 
     def clear_tasks(self) -> None:
         self._tasks.clear()

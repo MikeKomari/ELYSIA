@@ -26,6 +26,9 @@ voice = [
   "kokoro-onnx>=0.4,<1",   # offline backup voice (proposed ADR 0019)
 ]
 
+# Opt-in camera (proposed ADR 0025): notices when you are back. OpenCV 5 moved the face detector out, so 4.x.
+camera = ["opencv-python-headless>=4.9,<5"]
+
 # Importing your own theme art and 3D model (tools/import_theme.py, tools/import_model.py), used by setup.cmd.
 assets = ["pillow>=10"]
 

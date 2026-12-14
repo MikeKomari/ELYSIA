@@ -176,3 +176,46 @@ async def test_orchestrator_rings_timer_after_turn(registry, store):
     await asyncio.sleep(0)
     assert spk.said[-1] == "Ding! Your 30 seconds timer is done~"
     assert ("task", "Timer · 30 seconds", "done") in sig.log
+
+
+# ---- timers survive a restart ----
+async def test_timer_is_saved_and_rearmed_after_restart(store):
+    clock = Clock()
+    q, said, _, _ = make(clock=clock)
+    q.store = store
+    q.sleep = lambda s: asyncio.sleep(3600)       # "ELYSIA stops" before it rings
+    q.match("set a timer for 10 minutes")
+    await asyncio.sleep(0)
+    assert len(store.timers()) == 1
+    for t in q.timers.values():
+        t.task.cancel()
+    # restart, 2 minutes later: re-armed for the 8 minutes left
+    clock2 = Clock(NOW + timedelta(minutes=2))
+    q2, said2, _, _ = make(clock=clock2)
+    q2.store = store
+    assert await q2.restore() == 1
+    await asyncio.gather(*(t.task for t in q2.timers.values()))
+    assert clock2.slept == [480] and said2[-1][0] == "Ding! Your 10 minutes timer is done~"
+    assert store.timers() == []
+
+
+async def test_timer_missed_while_off_is_announced_once(store):
+    q, _, _, _ = make()
+    q.store = store
+    store.add_timer("t1", "Alarm · 7:00 AM", (NOW - timedelta(hours=1)).timestamp(), "Rise and shine!")
+    store.add_timer("t2", "Timer · 5 minutes", (NOW - timedelta(days=2)).timestamp(), "Ding!")   # too old
+    q2, said, _, _ = make()
+    q2.store = store
+    await q2.restore()
+    assert said == [("While I was away, 7:00 AM came due. Sorry I missed it~", "sorry")]
+    assert store.timers() == [] and q2.timers == {}
+
+
+async def test_cancel_removes_saved_timer(store):
+    q, _, _, _ = make()
+    q.store = store
+    q.sleep = lambda s: asyncio.sleep(3600)
+    q.match("five minute timer")
+    q.match("cancel my timer")
+    await asyncio.sleep(0)
+    assert store.timers() == []

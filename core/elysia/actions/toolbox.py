@@ -11,6 +11,7 @@ from typing import Any
 
 from .. import logs
 from ..memory.store import MEMORY_KINDS, MemoryStore
+from . import info
 from .apps import AppRegistry
 from .media import VK, media_control
 from .urls import open_url
@@ -25,9 +26,10 @@ def _fn(name: str, description: str, props: dict, required: list[str]) -> dict:
 
 
 class ToolBox:
-    def __init__(self, registry: AppRegistry, store: MemoryStore, web_search: bool = False):
+    def __init__(self, registry: AppRegistry, store: MemoryStore, web_search: bool = False, weather_place: str = ""):
         self.registry = registry
         self.store = store
+        self.weather_place = weather_place
         self.web_search_enabled = web_search   # only the API brain; Claude Code has its own search
 
     # ---- actions ----
@@ -63,6 +65,13 @@ class ToolBox:
         ok = self.store.forget(memory_id)
         return {"ok": ok, "message": "Forgotten." if ok else "No active memory with that id."}
 
+    # ---- read-only information (proposed ADR 0024) ----
+    async def weather(self) -> dict:
+        return await info.weather(self.weather_place)
+
+    async def read_clipboard(self) -> dict:
+        return await info.clipboard()
+
     # ---- schema + dispatch for the API brain ----
     def schemas(self) -> list[dict]:
         s = [
@@ -77,6 +86,8 @@ class ToolBox:
             _fn("recall", "Search memory about the owner by keywords.",
                 {"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
             _fn("forget", "Forget one memory by the id returned from recall.", {"memory_id": {"type": "string"}}, ["memory_id"]),
+            _fn("weather", "Today's weather in the owner's town (for a briefing).", {}, []),
+            _fn("read_clipboard", "The text the owner copied. Only when they ask about what they copied.", {}, []),
         ]
         if self.web_search_enabled:
             s.append(_fn("web_search", "Search the web; returns titles, links and snippets.",
@@ -97,6 +108,8 @@ class ToolBox:
         try:
             if name == "web_search":
                 result = await web_search(str(args.get("query", "")))
+            elif name in ("weather", "read_clipboard"):
+                result = await getattr(self, name)(**args)
             else:
                 result = getattr(self, name)(**args)
         except TypeError as exc:

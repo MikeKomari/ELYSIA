@@ -58,6 +58,10 @@ class Settings:
     edge_voice: str = "en-US-AvaNeural"
     kokoro_voice: str = "af_heart"            # offline backup voice (proposed ADR 0019)
     kokoro_speed: float = 1.0
+    # ---- briefings (R-18) and the opt-in camera (ADR 0025) ----
+    weather_place: str = ""                   # town for "brief me", e.g. "Jakarta"; "" = no weather
+    camera_device: int = 0                    # which webcam (0 = the first); on/off is the owner's switch in the UI
+    camera_away_minutes: float = 10.0         # gone at least this long before she greets you on return
 
 
 # Settings with a fixed set of values (validated here, offered in the HUD's settings panel).

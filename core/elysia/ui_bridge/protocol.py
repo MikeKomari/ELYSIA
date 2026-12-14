@@ -10,7 +10,9 @@ VERSION = 1
 STATES = ("boot", "idle", "listening", "thinking", "speaking", "error")
 MODES = ("compact", "hud")
 TASK_STATUSES = ("pending", "running", "done", "blocked")
-INBOUND_TYPES = ("activate", "cancel", "set_mode", "text_input", "get_settings", "set_settings")
+INBOUND_TYPES = ("activate", "cancel", "set_mode", "text_input", "get_settings", "set_settings", "poke",
+                 "set_mic", "set_camera")
+TOUCH_AREAS = ("head", "hair", "cheek", "hands")
 MAX_SETTING_CHANGES = 10
 MAX_INBOUND_BYTES = 8 * 1024
 MAX_TEXT = 2000
@@ -62,6 +64,17 @@ def emote(name: str) -> dict[str, Any]:
     return envelope("emote", name=name)
 
 
+def mic(muted: bool) -> dict[str, Any]:
+    return envelope("mic", muted=bool(muted))
+
+
+def camera(on: bool, available: bool, reason: str | None = None) -> dict[str, Any]:
+    msg = envelope("camera", on=bool(on), available=bool(available))
+    if reason:
+        msg["reason"] = reason[:160]
+    return msg
+
+
 def mode(m: str) -> dict[str, Any]:
     if m not in MODES:
         raise ProtocolError(f"bad mode {m!r}")
@@ -100,6 +113,12 @@ def parse_inbound(raw: str | bytes) -> dict[str, Any]:
         values = msg.get("values")
         if not isinstance(values, dict) or not 0 < len(values) <= MAX_SETTING_CHANGES:
             raise ProtocolError(f"set_settings needs 1-{MAX_SETTING_CHANGES} values")
+    if t == "poke" and msg.get("area") not in TOUCH_AREAS:
+        raise ProtocolError("poke needs area head|hair|cheek|hands")
+    if t == "set_mic" and not isinstance(msg.get("muted"), bool):
+        raise ProtocolError("set_mic needs muted true|false")
+    if t == "set_camera" and not isinstance(msg.get("on"), bool):
+        raise ProtocolError("set_camera needs on true|false")
     if t == "text_input":
         text = msg.get("text")
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:

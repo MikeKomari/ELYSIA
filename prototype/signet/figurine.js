@@ -35,9 +35,33 @@ const STD = {
   // right-arm pose that brings the index finger to the cheek (found by a numeric search for the first model)
   cheek_pose: { arm: [-2, 1.29, -1.09], elbow: [-1.01, 2.39, -.69], wrist: [-.61, .38, .62], curl: 1.1 },
   framing: { head_margin: 4.2, bottom: .56 },
+  // click to interact: sizes in model units around the head and wrist bones (tune per model in model.js)
+  // head: above `crown`; cheek (face): within `face_w` sideways, `face_low`..`face_top` up; hair: hair materials
+  // (matched by `hair`, a regex on material names) anywhere, plus anything else within `around` of her head.
+  hit: { crown: 1.7, face_w: .95, face_low: -.4, face_top: 1.5, around: 2.6, hand_r: 1.1,
+         hair: "髪|髮|发|hair|ヘア|頭紗|头纱" },
 };
+// VRM models (ADR 0026) have standard humanoid bones and expressions, so this one map fits every VRM.
+const IS_VRM = !!MODEL && (MODEL.format === "vrm" || /\.vrm$/i.test(MODEL.file || ""));
+const VRM_STD = {
+  bones: { center: "hips", upper: "spine", upper2: "chest", neck: "neck", head: "head",
+           shoulder_l: "leftShoulder", shoulder_r: "rightShoulder", arm_l: "leftUpperArm", arm_r: "rightUpperArm",
+           elbow_l: "leftLowerArm", elbow_r: "rightLowerArm", wrist_l: "leftHand", wrist_r: "rightHand",
+           thumb1_r: "rightThumbProximal", thumb2_r: "rightThumbDistal",
+           ...Object.fromEntries(["index", "middle", "ring", "little"].flatMap((f) =>
+             [["Proximal", 1], ["Intermediate", 2], ["Distal", 3]].map(([j, k]) => [`${f}${k}_r`, `right${f[0].toUpperCase()}${f.slice(1)}${j}`]))) },
+  morphs: { a: "aa", i: "ih", u: "ou", e: "ee", o: "oh", blink: "blink", wink: "blinkLeft", wink_r: "blinkRight",
+            laugh: "happy", joy: "happy", smile: "relaxed", surprised: "surprised", sad: "sad", troubled: "sad",
+            angry: "angry", pout: "angry" },
+  rest: { arm_l: [0, 0, -.7], arm_r: [0, 0, .7] },   // VRM stands in a T-pose: lower the arms to MMD's A-pose
+  // right-arm poses found by the same numeric search, on a VRM 1.0 sample (any VRM shares the bone axes)
+  cheek_pose: { arm: [-1.29, .89, .07], elbow: [-.86, .54, 1.87], wrist: [-.51, .07, .49], curl: 1.1 },
+  wave_pose: { arm: [1.96, -1.84, -1.83], elbow: [-.69, 3.73, -.3], wrist: [0, 0, 0] },
+};
+if (IS_VRM) Object.assign(STD, { bones: VRM_STD.bones, morphs: VRM_STD.morphs, rest: VRM_STD.rest,
+                                 cheek_pose: VRM_STD.cheek_pose, wave_pose: VRM_STD.wave_pose });
 const PROFILE = { ...STD, ...(MODEL && MODEL.profile || {}) };
-for (const k of ["bones", "morphs", "cheek_pose", "framing"]) PROFILE[k] = { ...STD[k], ...(MODEL?.profile?.[k] || {}) };
+for (const k of ["bones", "morphs", "cheek_pose", "framing", "hit", "rest"]) PROFILE[k] = { ...STD[k], ...(MODEL?.profile?.[k] || {}) };
 const CHEEK = PROFILE.cheek_pose;
 // right hand raised beside her face, palm out, for a wave; the wrist wags (numeric search on the first model)
 const WAVE = { arm: [3.39, .32, -1.76], elbow: [.1, 3.08, -.9], wrist: [0, 0, 0], ...(PROFILE.wave_pose || {}) };
@@ -68,7 +92,8 @@ const EMOTES = {
   wave:      { dur: 2.4, face: { smile: .7, joy: .5 }, wave: 1 },
   nod:       { dur: 1.0, face: { smile: .4 }, nod: 1 },
 };
-window.ELYSIA_EMOTES = Object.keys(EMOTES);   // for the page's test key
+window.ELYSIA_EMOTES = Object.keys(EMOTES);   // for the page's test key and gallery.html
+window.ELYSIA_EMOTE_SECONDS = Object.fromEntries(Object.entries(EMOTES).map(([n, e]) => [n, e.dur]));
 const FACE_KEYS = [...new Set(Object.values(EMOTES).flatMap(e => Object.keys(e.face)))];
 const noise = (t, seed) => Math.sin(t * 1.3 + seed) * .5 + Math.sin(t * .71 + seed * 2.1) * .3 + Math.sin(t * 2.3 + seed * .7) * .2;
 
@@ -96,7 +121,7 @@ class Figure {
     if (this.running || this.loading) return;
     this.loading = true;
     try {
-      const physics = await loadAmmo();
+      const physics = IS_VRM ? false : await loadAmmo();   // VRM brings its own spring-bone physics
       const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
       renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
       renderer.setSize(innerWidth, innerHeight);
@@ -108,11 +133,32 @@ class Figure {
       const rim = new THREE.DirectionalLight(0x8fa6d6, .7); rim.position.set(1.2, .8, -1); scene.add(rim);
       this.camera = new THREE.PerspectiveCamera(24, innerWidth / innerHeight, 1, 400);
 
-      const mesh = this.mesh = await new MMDLoader().loadAsync(BASE + MODEL.file);
-      scene.add(mesh);
-      this.helper = new MMDAnimationHelper({ afterglow: 2 });
-      this.helper.add(mesh, { physics, warmup: 90 });
+      if (IS_VRM) {
+        const [{ GLTFLoader }, VRM] = await Promise.all([import("three/addons/loaders/GLTFLoader.js"), import("@pixiv/three-vrm")]);
+        const loader = new GLTFLoader();
+        loader.register((parser) => new VRM.VRMLoaderPlugin(parser));
+        const gltf = await loader.loadAsync(BASE + MODEL.file);
+        const vrm = this.vrm = gltf.userData.vrm;
+        if (!vrm) throw new Error("not a VRM file");
+        VRM.VRMUtils.removeUnnecessaryVertices(gltf.scene);
+        VRM.VRMUtils.combineSkeletons?.(gltf.scene);
+        VRM.VRMUtils.rotateVRM0(vrm);                       // VRM 0.x faces away; turn it to the camera like VRM 1.0
+        vrm.scene.traverse((o) => { o.frustumCulled = false; });
+        this.VRMUtils = VRM.VRMUtils;
+        this.mesh = vrm.scene;
+        scene.add(vrm.scene);
+        vrm.update(0);
+      } else {
+        const mesh = this.mesh = await new MMDLoader().loadAsync(BASE + MODEL.file);
+        scene.add(mesh);
+        this.helper = new MMDAnimationHelper({ afterglow: 2 });
+        this.helper.add(mesh, { physics, warmup: 90 });
+      }
       this.physics = physics;
+      // model units: MMD models are ~20 units tall with the head bone near 18; VRM is in metres
+      const hb = this.boneNode(PROFILE.bones.head);
+      this.U = IS_VRM && hb ? hb.getWorldPosition(new THREE.Vector3()).y / 18 : 1;
+      this.camera.near = this.U; this.camera.far = 400 * this.U;
       this.frame();
       this.rig();
       this.t0 = performance.now(); this.last = this.t0; this.acc = 0;
@@ -133,9 +179,15 @@ class Figure {
     }
   }
 
+  boneNode(name) {                  // a bone by the model's own name (MMD) or by its humanoid name (VRM)
+    if (!name) return null;
+    if (this.vrm) return this.vrm.humanoid.getNormalizedBoneNode(name) || null;
+    return this.mesh.skeleton.getBoneByName(name) || null;
+  }
+
   frame() {                         // half-body shot: waist to just above the head, measured from her bones
-    const head = this.mesh.skeleton.getBoneByName(PROFILE.bones.head);
-    const top = head ? head.getWorldPosition(new THREE.Vector3()).y + PROFILE.framing.head_margin : 22;
+    const head = this.boneNode(PROFILE.bones.head);
+    const top = head ? head.getWorldPosition(new THREE.Vector3()).y + PROFILE.framing.head_margin * this.U : 22;
     const bottom = top * PROFILE.framing.bottom;
     const h = top - bottom, cy = bottom + h * .5;
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
@@ -146,15 +198,25 @@ class Figure {
   }
 
   rig() {                           // bones and morphs we drive; rest poses kept so every frame is absolute
-    const sk = this.mesh.skeleton, dict = this.mesh.morphTargetDictionary;
-    const bone = (n) => sk.getBoneByName(n) || null;
     this.b = {};
+    const e = new THREE.Euler();
     for (const [part, n] of Object.entries(PROFILE.bones)) {       // parts by role, whatever the model calls them
-      const b = bone(n);
-      if (b) this.b[part] = { bone: b, q: b.quaternion.clone(), p: b.position.clone() };
+      const b = this.boneNode(n);
+      if (!b) continue;
+      const q = b.quaternion.clone(), r = PROFILE.rest?.[part];
+      if (r) q.multiply(new THREE.Quaternion().setFromEuler(e.set(r[0], r[1], r[2], "YXZ")));
+      this.b[part] = { bone: b, q, p: b.position.clone() };
     }
-    const look = (n) => n == null ? null : dict[n] ?? dict[n + " "] ?? dict[n.trim()] ?? null;
-    this.m = (part) => look(PROFILE.morphs[part]);
+    if (this.vrm) {                   // VRM: expressions by name, through its expression manager
+      const em = this.vrm.expressionManager;
+      this.m = (part) => { const n = PROFILE.morphs[part]; return n && em?.getExpression(n) ? n : null; };
+      this.applyMorph = (key, v) => em.setValue(key, v);
+    } else {                          // MMD: morph targets by index
+      const dict = this.mesh.morphTargetDictionary;
+      const look = (n) => n == null ? null : dict[n] ?? dict[n + " "] ?? dict[n.trim()] ?? null;
+      this.m = (part) => look(PROFILE.morphs[part]);
+      this.applyMorph = (key, v) => { this.mesh.morphTargetInfluences[key] = v; };
+    }
     this.morph = {};                // current eased weights
     this.vowel = "a"; this.nextVowel = 0; this.blinkAt = 1.5; this.blinkT = -1;
     this.look = { x: 0, y: 0 }; this.lean = 0; this.tilt = 0; this.upLook = 0; this.mouth = 0;
@@ -181,7 +243,7 @@ class Figure {
     this.morph[part] = v;
     const cur = this.frameMorph[i] ?? 0;
     this.frameMorph[i] = Math.max(cur, v);
-    this.mesh.morphTargetInfluences[i] = clamp(this.frameMorph[i], 0, 1);
+    this.applyMorph(i, clamp(this.frameMorph[i], 0, 1));
   }
 
   // ---- emotions: from the core (her emotion tags), or small random flourishes while she talks or idles ----
@@ -245,7 +307,7 @@ class Figure {
     const hop = M("bounce") * Math.abs(wob(4)) * .35;
     const swayE = M("sway") * wob(2) * .5;
     const c = this.b.center;
-    if (c) c.bone.position.copy(c.p).add(new THREE.Vector3(sway * .18 + swayE, breath * .04 - this.lean * .6 + hop, 0));
+    if (c) c.bone.position.copy(c.p).add(new THREE.Vector3(sway * .18 + swayE, breath * .04 - this.lean * .6 + hop, 0).multiplyScalar(this.U));
     this.pose("groove", 0, sway * .05, sway * .015 + swayE * .05);
     const bodyPitch = M("lean") * .08 - M("back") * .09 + M("droop") * .05 - M("chin") * .03;
     this.pose("upper", breath * .012 + this.lean + bow + bodyPitch, -this.look.x * .12, -sway * .02);
@@ -299,7 +361,7 @@ class Figure {
     }
     const eyesBusy = Math.max(face.wink || 0, face.laugh || 0, face.half_eyes || 0);
     const i = this.m("blink");
-    if (i !== null) this.mesh.morphTargetInfluences[i] = Math.max(st === "error" ? .35 : blink * (1 - eyesBusy), face.blink || 0);
+    if (i !== null) this.applyMorph(i, Math.max(st === "error" ? .35 : blink * (1 - eyesBusy), face.blink || 0));
 
     // expression: a base per state, with the emotion on top
     const base = {
@@ -325,15 +387,47 @@ class Figure {
     if (this.acc < 1 / FPS || document.hidden || !body.classList.contains("hud")) return;
     const step = this.acc; this.acc = 0;
     this.animate((now - this.t0) / 1000, step);
-    this.helper.update(step);          // physics for hair and dress (no-op without Ammo)
+    if (this.vrm) this.vrm.update(step);   // VRM: bones, expressions and spring-bone physics
+    else this.helper.update(step);         // MMD: physics for hair and dress (no-op without Ammo)
     this.renderer.render(this.scene, this.camera);
+  }
+
+  // Which part of her a click landed on: "head", "hair", "cheek", "hands", or null (body, dress, empty space).
+  // Only these four parts react (keeps it SFW); anything else is a normal click that talks to her.
+  hitArea(clientX, clientY) {
+    if (!this.running || !this.mesh) return null;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2((clientX - r.left) / r.width * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    (this.ray ??= new THREE.Raycaster()).setFromCamera(ndc, this.camera);
+    const hit = this.ray.intersectObject(this.mesh, !!this.vrm)[0];
+    if (!hit) return null;
+    const mats = [].concat(hit.object.material);
+    const mat = mats[hit.face?.materialIndex ?? 0] ?? mats[0];
+    return this.classify(hit.point, mat?.name || "");
+  }
+
+  classify(p, material = "") {
+    const H = PROFILE.hit, U = this.U, at = (part) => this.b[part]?.bone.getWorldPosition(new THREE.Vector3());
+    for (const w of [at("wrist_l"), at("wrist_r")]) if (w && w.distanceTo(p) < H.hand_r * U) return "hands";
+    const bone = this.b.head?.bone;
+    if (!bone) return null;
+    // in the head bone's own frame, so the zones turn and tilt with her head (she faces +z, model units)
+    const d = bone.worldToLocal(p.clone()).divideScalar(U);
+    const hair = !!H.hair && new RegExp(H.hair, "i").test(material);
+    if (d.y > H.crown && Math.abs(d.x) < H.around) return "head";                  // top of her head: a pat
+    // the face zone wins over hair: hair cards are partly transparent, and a ray hits their invisible parts too
+    if (d.y > H.face_low && d.y < H.face_top && Math.abs(d.x) < H.face_w && d.z > -.1) return "cheek";
+    if (hair || (d.y > H.face_low && Math.abs(d.x) < H.around)) return "hair";
+    return null;                                        // body, dress: a normal click
   }
 
   stop() {                              // free everything: GPU textures, buffers, the WebGL context
     this.running = false;
     removeEventListener("pointermove", this.onPointer);
     if (this.onResize) removeEventListener("resize", this.onResize);
-    if (this.mesh) {
+    if (this.vrm) {
+      this.VRMUtils?.deepDispose(this.vrm.scene);
+    } else if (this.mesh) {
       try { this.helper?.remove(this.mesh); } catch { /* helper may not have it */ }
       this.mesh.geometry.dispose();
       for (const m of [].concat(this.mesh.material)) {
@@ -342,7 +436,7 @@ class Figure {
       }
     }
     if (this.renderer) { this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove(); }
-    this.mesh = this.scene = this.helper = this.renderer = null;
+    this.mesh = this.vrm = this.scene = this.helper = this.renderer = null;
     body.classList.remove("figure-ready");
   }
 }
@@ -351,6 +445,7 @@ const figure = new Figure();
 addEventListener("elysia:subtitle", (e) => { if (e.detail.who === "elysia" && figure.mesh) figure.heard(e.detail.text, e.detail.turn); });
 addEventListener("elysia:emote", (e) => { if (figure.mesh) figure.play(e.detail.name, undefined, true); });
 if (new URLSearchParams(location.search).has("debug")) window.__figure = figure;
+window.elysiaHitArea = (x, y) => figure.hitArea(x, y);   // the page asks this on a click (click to interact)
 const wanted = () => localStorage.getItem("elysia.model") !== "off";
 
 async function sync() {

@@ -104,3 +104,27 @@ phrases:
   - heard: [good, i'm good, i'm fine, not bad, i'm okay]
     say: ["Glad to hear it~"]
     emotion: smile
+
+# Touch reactions: the owner clicks part of her figurine (head, hair, cheek, hands). Same clips as above, no brain.
+# `too_much` plays instead when she is poked several times in a short while. Keep every line SFW.
+touch:
+  head:
+    say: ["Ehehe~ Are you patting me?", "Mm~ That's nice.", "Head pats? I'll allow it~"]
+    emotion: happy
+  hair:
+    say: ["Hey~ Careful with my hair!", "Do you like it? I spent ages on it~"]
+    emotion: playful
+  cheek:
+    say: ["Ah~ That tickles!", "Poking my cheek? How bold~"]
+    emotion: blush
+  hands:
+    say: ["Want to hold hands? Ehehe~", "Oh? Hello there~"]
+    emotion: shy
+  too_much:
+    say: ["Hmph~ That's enough poking for now!", "Okay, okay, you have my attention~"]
+    emotion: pout
+
+# Said when the opt-in camera sees the owner come back after being away (ADR 0025).
+welcome_back:
+  say: ["Welcome back~ I missed you!", "Oh, you're back~ Hi!", "There you are~ Welcome back!"]
+  emotion: excited

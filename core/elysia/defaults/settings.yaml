@@ -39,3 +39,9 @@ tts_first_audio_seconds: 2   # slower than this: fall back to Edge-TTS
 edge_voice: en-US-AvaNeural
 kokoro_voice: af_heart       # offline backup voice; setup.cmd downloads it
 kokoro_speed: 1.0
+
+# ---- Briefings and camera ----
+weather_place: ""            # your town for "brief me" weather, e.g. Jakarta (Open-Meteo, free, no key)
+camera_device: 0             # which webcam; switch the camera on or off with the CAMERA button in the HUD
+camera_away_minutes: 10      # away at least this long before she greets you when you come back
+
