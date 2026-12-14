@@ -12,7 +12,8 @@ We chose **strict whole-sentence matching before the brain** over **letting the 
 - **Quick tools** (`orchestrator/quick.py`): time, date, day; timers, reminders and alarms; volume up/down, mute, play/pause, next, previous; battery, memory use; lock screen. Each pattern must match the whole sentence ("hey Elysia" and "please" allowed), so "what time does the shop close?" still goes to the brain.
 - **Phrases** (`defaults/phrases.yaml`): 34 everyday lines, 45 replies, each with an emotion. `setup.cmd` makes each reply once as a WAV clip in her current voice (`%LOCALAPPDATA%\ELYSIA\phrases\<voice>`). A change of voice means a new folder, and the core remakes missing clips in the background. Until a clip exists, the line is spoken live.
 - Order per turn: quick tools, phrases, app fast path, brain.
-- Timers and alarms live in memory only and show in the task list.
+- Timers and alarms show in the task list and are saved in SQLite. After a restart, future ones are set again; ones that came due while ELYSIA was off (within 12 hours) are announced once ("While I was away, ... came due").
+- The same clip mechanism voices her reactions when the owner clicks her head, hair, cheek or hands (a pout if poked four times in 20 seconds), and her "welcome back" line for the opt-in camera ([ADR 0025](0025-opt-in-camera-presence.md)).
 
 ## Alternatives considered
 | Option | Why not |
@@ -22,6 +23,6 @@ We chose **strict whole-sentence matching before the brain** over **letting the 
 
 ## Consequences
 - Good: answers in well under a second, offline, no usage.
-- Bad: timers and alarms are **lost if ELYSIA restarts** (see failure modes). Persisting them is later work.
+- Good: timers and alarms survive a restart. One that came due while ELYSIA was off rings late, once, not on time.
 - Bad: phrasing outside the patterns goes to the brain (slower, still correct).
-- Bad: this brings "reminders" into scope, which the PRD had out. Only short in-memory timers, alarms and reminders are in; scheduled tasks across restarts stay out.
+- Bad: this brings "reminders" into scope, which the PRD had out. Timers, alarms and reminders are in, and survive a restart; recurring scheduled tasks stay out.

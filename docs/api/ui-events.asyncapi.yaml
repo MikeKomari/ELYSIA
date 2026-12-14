@@ -49,6 +49,11 @@ channels:
       cancel: { $ref: '#/components/messages/cancel' }
       setMode: { $ref: '#/components/messages/setMode' }
       textInput: { $ref: '#/components/messages/textInput' }
+      mic: { $ref: '#/components/messages/mic' }
+      camera: { $ref: '#/components/messages/camera' }
+      poke: { $ref: '#/components/messages/poke' }
+      setMic: { $ref: '#/components/messages/setMic' }
+      setCamera: { $ref: '#/components/messages/setCamera' }
 
 operations:
   coreSendsToUi:
@@ -63,6 +68,8 @@ operations:
       - $ref: '#/channels/events/messages/task'
       - $ref: '#/channels/events/messages/mode'
       - $ref: '#/channels/events/messages/settings'
+      - $ref: '#/channels/events/messages/mic'
+      - $ref: '#/channels/events/messages/camera'
   coreReceivesFromUi:
     action: receive
     channel: { $ref: '#/channels/events' }
@@ -74,6 +81,9 @@ operations:
       - $ref: '#/channels/events/messages/textInput'
       - $ref: '#/channels/events/messages/getSettings'
       - $ref: '#/channels/events/messages/setSettings'
+      - $ref: '#/channels/events/messages/poke'
+      - $ref: '#/channels/events/messages/setMic'
+      - $ref: '#/channels/events/messages/setCamera'
 
 components:
   schemas:
@@ -252,3 +262,64 @@ components:
             properties:
               type: { const: set_settings }
               values: { type: object, minProperties: 1, maxProperties: 10 }
+    mic:
+      name: mic
+      summary: Microphone mute state. Sent on connect and after every change; saved across restarts.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [muted]
+            properties:
+              type: { const: mic }
+              muted: { type: boolean }
+    camera:
+      name: camera
+      summary: >-
+        Camera state (ADR 0025). Sent on connect when known and after every change. "on" is sent only once
+        the webcam has opened; a failure is sent as on=false with a reason.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [on, available]
+            properties:
+              type: { const: camera }
+              on: { type: boolean }
+              available: { type: boolean, description: 'Camera support is installed.' }
+              reason: { type: string, maxLength: 160, description: 'Why the camera is off, e.g. "Camera off: the camera could not be opened."' }
+    poke:
+      name: poke
+      summary: >-
+        Owner clicked a part of the figurine. The core answers with an emote and a short line, unless a turn is
+        running; too many pokes in 20 s give a pout.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [area]
+            properties:
+              type: { const: poke }
+              area: { type: string, enum: [head, hair, cheek, hands] }
+    setMic:
+      name: set_mic
+      summary: Mute or unmute the microphone. The core saves it and answers with `mic`.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [muted]
+            properties:
+              type: { const: set_mic }
+              muted: { type: boolean }
+    setCamera:
+      name: set_camera
+      summary: Switch the camera on or off. The core saves it and answers with `camera`.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/Envelope'
+          - type: object
+            required: [on]
+            properties:
+              type: { const: set_camera }
+              on: { type: boolean }

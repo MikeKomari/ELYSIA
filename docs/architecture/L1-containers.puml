@@ -7,9 +7,9 @@ skinparam componentStyle rectangle
 actor "Owner" as owner
 
 package "ELYSIA (Windows PC)" {
-  component "Signet UI\n[Tauri + WebView2, SVG/CSS, three.js]\ncompact orb · full-screen HUD\n3D figurine (lite mode off switch)" as ui
-  component "ELYSIA Core\n[Python 3.12]\naudio · wake word · speech · orchestrator\nquick tools · phrases · emotion tags\nfast-path intents · UI bridge\nfailover · backup brain · ToolBox" as core
-  component "ELYSIA Tools MCP server\n[Python, same package]\nopen_app · close_app · media_control\nopen_url · remember · recall · forget" as mcp
+  component "Signet UI\n[Tauri + WebView2 (planned), browser today,\nSVG/CSS, three.js]\ncompact orb · full-screen HUD\n3D figurine (MMD or VRM), click to interact\nmic and camera switches" as ui
+  component "ELYSIA Core\n[Python 3.12]\naudio · wake word · speech · orchestrator\nquick tools · phrases · emotion tags\ntimers · camera presence (opt-in)\nfast-path intents · UI bridge\nfailover · backup brain · ToolBox" as core
+  component "ELYSIA Tools MCP server\n[Python, same package]\nopen_app · close_app · media_control\nopen_url · remember · recall · forget\nweather · read_clipboard" as mcp
   component "Claude Code CLI\n[headless, stream-json]" as cc
   database "Memory\n[SQLite + FTS5, WAL]" as db
   file "Config\n[apps.yaml, settings.yaml]" as cfg
@@ -23,12 +23,17 @@ cloud "Hugging Face\n(Whisper model,\nfirst run only)" as hf
 cloud "GitHub releases\n(Kokoro model,\nset-up only)" as gh
 cloud "Nous Portal\n(backup brain, OpenAI-compatible)" as nous
 cloud "DuckDuckGo\n(HTML results, no key)" as ddg
+cloud "Open-Meteo\n(weather, no key)" as meteo
 component "Windows apps" as apps
+component "Webcam\n(only when switched on)" as cam
 
 owner --> core : microphone audio
 core --> owner : speaker audio
 owner --> ui : click, double-click, hotkey
-ui <--> core : events: state, level, subtitle, emote, task, mode, settings\n(WebSocket 127.0.0.1, per-launch token)
+core --> cam : one small grey frame every 2 s\n(processed in memory, never saved)
+core --> meteo : weather lookup (HTTPS)
+mcp --> meteo : weather lookup (HTTPS)
+ui <--> core : events: state, level, subtitle, emote, task, mode, settings,\nmic, camera, poke\n(WebSocket 127.0.0.1, per-launch token)
 core <--> cc : user turns in / JSON events out\n(stdin / stdout, stream-json)
 cc --> anthropic : HTTPS
 cc --> mcp : tool calls (MCP over stdio)

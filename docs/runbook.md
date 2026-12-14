@@ -10,6 +10,9 @@ Steps below use standard Windows and Claude Code commands. Steps that depend on 
 
 What `setup.cmd` does: finds Python, makes `core\.venv`, installs the packages with `python -m pip` (never `pip.exe`, which Windows Application Control can block), creates `.env`, imports your theme and model, downloads Whisper (~145 MB) and the offline voice (~120 MB, checksum-verified), makes her 45 phrase clips, and checks for Claude Code.
 
+## Emotion gallery (demo)
+Run the core with `--dev` (or `start.cmd`), then change the end of the page address from `index.html?...` to `gallery.html`. Scroll the list (or press ↑ ↓) and she plays each emotion as it reaches the middle. `SOUND` (or `S`) switches the sound effects on and off; the page remembers the choice. Needs the 3D model.
+
 ## Run the signet prototype
 The emblem is included ([ADR 0017](adr/0017-commit-the-owners-emblem.md)). To re-trace or swap it:
 ```
@@ -40,7 +43,7 @@ Once, import your model (it stays local, see [ADR 0014](adr/0014-mmd-figurine-re
 pip install pillow
 python tools/import_model.py <path-to-model.zip> prototype/signet/assets/model
 ```
-Add `--max-texture 1024` to use about a quarter of the texture memory. Then run the core with `--dev` and open the printed `http://` link; the figurine needs http and does not load from disk. `M` or the `LITE MODE` button turns her off and back on.
+A VRoid or other VRM model works too: pass the `.vrm` file instead of the zip ([ADR 0026](adr/0026-vrm-models.md)). Add `--max-texture 1024` (MMD only) to use about a quarter of the texture memory. Then run the core with `--dev` and open the printed `http://` link; the figurine needs http and does not load from disk. `M` or the `LITE MODE` button turns her off and back on.
 
 ## Figurine not showing
 - **Symptom:** HUD shows the signet instead of her.
@@ -48,10 +51,14 @@ Add `--max-texture 1024` to use about a quarter of the texture memory. Then run 
 - **Fix:** open the link `--dev` prints; re-run `tools/import_model.py`; press `M`. If the PC struggles, stay in lite mode or re-import with `--max-texture 1024`.
 
 ## Deploy
-`OPEN QUESTION:` no installer yet (see [TSD §Deployment](TSD.md#deployment-and-environments)).
+Pull the new version into the ELYSIA folder, run `setup.cmd` (it installs any new packages).
 
 ## Roll back
-`OPEN QUESTION:` depends on packaging. Planned: point the start-up shortcut at the previous release folder, restart ELYSIA, and confirm the signet reaches the idle state.
+Check out the previous version (or point the shortcut at the previous release folder), run `setup.cmd`, restart ELYSIA, and confirm the signet reaches the idle state.
+If the older build stops with "database schema v2 is newer than this build", the newer build added saved timers and switches. Either restore your copy of `%LOCALAPPDATA%\ELYSIA\elysia.db` from before the upgrade, or, with ELYSIA closed, remove the two new tables (this deletes saved timers and switch settings only):
+```
+core\.venv\Scripts\python -c "import sqlite3,os; d=sqlite3.connect(os.path.expandvars(r'%LOCALAPPDATA%\ELYSIA\elysia.db')); d.executescript('DROP TABLE timer; DROP TABLE switch; PRAGMA user_version=1;')"
+```
 
 ## Claude Code signed out
 - **Symptom:** signet error, "Sign in to Claude Code."
@@ -120,6 +127,22 @@ To keep your changes across re-imports, save them as JSON and pass `--profile my
 - **Symptom:** `Win+Alt+E` does nothing; the log says the hotkey is taken.
 - **Fix:** ELYSIA falls back to `Ctrl+Shift+Alt+E`. To pick another, set `hotkey` in `settings.yaml` (for example `ctrl+alt+f9`) and restart. On start-up the terminal lists which ways to talk are active.
 
+## Train the wake word
+Until you train one, she listens on the hotkey or a click (push to talk). Training runs in Google's free Colab, not on your PC. It uses openWakeWord's own tools ([ADR 0005](adr/0005-openwakeword-for-wake-word.md)). openWakeWord supports English only.
+1. Open the openWakeWord page, github.com/dscripka/openWakeWord, section "Training New Models", and click its simple Google Colab notebook (https://colab.research.google.com/drive/1q1oe2zOyZp7UsB3jJiQ1IFn8z5YfjwEb). Sign in with a Google account.
+2. Enter the wake phrase. Prefer "Elysia" over "Ely": a longer word gives fewer false wakes. If the result mispronounces it, spell it the way it sounds (for example "eh lee zee uh").
+3. Run the notebook (Runtime → Run all). openWakeWord says this takes under an hour. It makes thousands of synthetic voice clips and trains a small model from them.
+4. Download the `.onnx` file it produces (ELYSIA loads ONNX models; if you only see `.tflite`, check the notebook's export step for an ONNX option). Save it as, for example, `%LOCALAPPDATA%\ELYSIA\elysia.onnx`.
+5. In `settings.yaml` (or the SETTINGS panel for the mode), set:
+```
+mic_mode: wake_word
+wake_model: C:\Users\<you>\AppData\Local\ELYSIA\elysia.onnx
+wake_threshold: 0.5
+```
+6. Restart ELYSIA. The terminal should list "say her name" among the ways to talk. Say "Elysia" from your usual seat a few times, then tune the threshold (next section).
+- **Better quality:** openWakeWord's detailed notebook (`notebooks/automatic_model_training.ipynb` in the same repo) gives more control and better models, but needs more experience.
+- **Your own voice:** openWakeWord can also train a small "custom verifier" from your recordings (at least 3 saying the word, about 10 seconds of other speech) to cut false wakes. ELYSIA doesn't load verifiers yet; it's a backlog item.
+
 ## Wake word tuning
 - **Symptom:** wakes on its own, or ignores "Elysia".
 - **Fix:** adjust `wake_threshold` in `settings.yaml` (default 0.5): raise it for false wakes, lower it for misses. Count false wakes in the log: a `wake` event followed by `no_speech`. Retrain the custom model with more negative samples if needed.
@@ -127,7 +150,18 @@ To keep your changes across re-imports, save them as JSON and pass `--profile my
 
 ## UI gone
 - **Symptom:** no signet on screen, but ELYSIA still answers.
-- **Fix:** say "Elysia, show yourself" or use the tray icon (planned) to relaunch the UI. If it fails again, restart ELYSIA.
+- **Fix:** open the link the core printed again (or run `start.cmd`). If it fails again, restart ELYSIA.
+
+## Mic muted
+- **Symptom:** she doesn't listen on the hotkey or a click; "MIC MUTED" shows.
+- **Fix:** press MIC in the HUD. The mute is saved, so it stays after a restart until you unmute.
+
+## Camera problems
+The camera is off unless you switch it on (CAMERA button in the HUD) ([ADR 0025](adr/0025-opt-in-camera-presence.md)).
+- **CAMERA · N/A:** camera support isn't installed. Run `setup.cmd` again (it installs the `camera` extra).
+- **"Camera off: the camera could not be opened":** no webcam, or another app (a video call) is using it. Close that app and switch the camera on again. Pick another webcam with `camera_device` in `settings.yaml` (0 is the first).
+- **She doesn't greet you:** she greets only after you've been away at least `camera_away_minutes` (default 10). The detector needs your face toward the screen and some light. The log shows `owner_back` each time she noticed you.
+- **To be sure it's off:** the webcam light is off, and the HUD shows no "CAMERA ON".
 
 ## Memory database problem
 - **Symptom:** "I couldn't save that."

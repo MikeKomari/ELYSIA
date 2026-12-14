@@ -47,6 +47,25 @@ entity "task" {
   * updated_at : TEXT
 }
 
+entity "timer" {
+  * id : TEXT <<PK>>
+  --
+  * title : TEXT
+  * due_ts : REAL (Unix time)
+  * ring_text : TEXT
+  * created_at : TEXT
+}
+
+entity "switch" {
+  * name : TEXT <<PK>> (mic_muted | camera_on)
+  --
+  * value : INTEGER (0 | 1)
+  * updated_at : TEXT
+}
+
+note bottom of timer : Saved timers; rung on start-up if missed\n(dropped if more than 12 h late). ADR 0022.
+note bottom of switch : Owner's on/off choices that survive a restart.
+
 conversation ||--o{ turn : has
 conversation ||--o{ task : shows
 turn |o--o{ memory : "source of"

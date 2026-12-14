@@ -41,6 +41,8 @@ On Windows, with Python 3.12+ and Claude Code installed and signed in:
 
 Press `Win+Alt+E` or click her, then speak: the microphone opens only then (push to talk). Hearing runs on your PC; she speaks with Edge-TTS, and with Kokoro on your PC when offline. She answers the time, timers, alarms, volume, music, battery and 34 everyday lines ("good morning") instantly, without the brain, and shows 21 emotions (`E` in the HUD cycles them). Change the microphone mode, voices, hearing and brain from **SETTINGS** (`,`); changes apply after a restart. Details and manual steps: [runbook](docs/runbook.md).
 
+Click her head, hair, cheek or hands in the HUD and she reacts. Ask "brief me" for the time, weather and your timers, or "summarise what I copied". The **MIC** button mutes the microphone; the **CAMERA** button (off by default) lets her notice you're back and greet you ([ADR 0025](docs/adr/0025-opt-in-camera-presence.md)). For a wake word, train your own: [Train the wake word](docs/runbook.md#train-the-wake-word).
+
 Keys in `.env` sit in plain text on your PC (git-ignored, [ADR 0018](docs/adr/0018-keys-in-a-local-env-file.md)). Never force-add `.env` to git. To keep a key out of files, use `core\.venv\Scripts\python -m elysia.secrets set nous_api_key` instead.
 
 The owner's emblem is included ([ADR 0017](docs/adr/0017-commit-the-owners-emblem.md)). To use a different emblem, re-trace it:
@@ -59,11 +61,13 @@ pip install pillow
 python tools/import_theme.py <path-to-Cyrene-pack.zip> prototype/signet/assets/theme
 ```
 
-Optional 3D figurine from any MMD model ([ADR 0014](docs/adr/0014-mmd-figurine-replaces-signet-in-hud.md), [ADR 0021](docs/adr/0021-model-profile-for-any-mmd-model.md)). In the HUD she replaces the signet, talks, blinks, moves and shows her emotions. The importer maps the model's own bones and expressions; see [Use your own model](docs/runbook.md#use-your-own-model):
+Optional 3D figurine from any MMD or VRM (VRoid) model ([ADR 0014](docs/adr/0014-mmd-figurine-replaces-signet-in-hud.md), [ADR 0021](docs/adr/0021-model-profile-for-any-mmd-model.md)). In the HUD she replaces the signet, talks, blinks, moves and shows her emotions. VRM: [ADR 0026](docs/adr/0026-vrm-models.md). The importer maps the model's own bones and expressions; see [Use your own model](docs/runbook.md#use-your-own-model):
 
 ```
-python tools/import_model.py <path-to-model.zip> prototype/signet/assets/model
+python tools/import_model.py <path-to-model.zip-or-.vrm> prototype/signet/assets/model
 ```
+
+To see all her emotions one by one, open `gallery.html` next to the HUD page (scroll, or ↑ ↓; `SOUND` toggles sound effects). See [Emotion gallery](docs/runbook.md#emotion-gallery-demo).
 
 Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge or Chrome. Without the theme pack, the default lavender look. The figurine needs the page served over http: use the link `python -m elysia --dev` prints (from disk, the signet shows instead).
 
@@ -98,6 +102,7 @@ ELYSIA is not affiliated with or endorsed by HoYoverse. The characters and their
 - **Built (phase 1a, step 4):** voice: microphone and speaker, wake word (openWakeWord, needs your trained model), global hotkey, end-of-speech detection (Silero, energy fallback), speech-to-text (local Whisper by default; Fish Audio or Groq optional), Edge-TTS voice (Fish Audio optional) with a subtitles-only fallback, push to talk, follow-up window, interrupt by hotkey or click, HUD settings panel. Not yet run on a Windows PC end to end.
 - **Built:** backup brain on Nous Portal with automatic failover, DuckDuckGo web search, keys in Windows Credential Manager. Tested live against Nous Portal.
 - **Built:** one-click `setup.cmd` / `start.cmd` with a `.env` file; Kokoro offline voice backup; 21 emotion tags (face, body, tone of voice); quick tools and 34 instant phrases without the brain; any MMD model through a per-model profile. Proposed ADRs 0018–0022.
-- **Tests:** 158, with fakes for audio, Claude, Whisper, Kokoro and vendors.
-- **Next:** try voice and the backup brain on Windows with real keys and measure latency (TSD open question 1); then step 5, the Tauri window.
-- **Later:** see [BACKLOG](docs/BACKLOG.md): opt-in camera, click her cheek or hair to interact, VRM models, timers that survive a restart.
+- **Built:** click to interact; timers that survive a restart; mic mute; brief me and clipboard summary (weather from Open-Meteo); VRM models; opt-in camera greeting; emotion gallery. Proposed ADRs 0024–0026. Not yet run on Windows.
+- **Tests:** 179, with fakes for audio, Claude, Whisper, Kokoro and vendors.
+- **Next:** try voice and the backup brain on Windows with real keys and measure latency (TSD open question 1); measure RAM with the camera on and off.
+- **Later:** see [BACKLOG](docs/BACKLOG.md): more phrasings, a wake-word verifier for your own voice.

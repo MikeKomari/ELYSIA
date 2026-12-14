@@ -12,7 +12,7 @@ We chose **a profile per model, written by the importer** over **a fixed list of
 - `tools/import_model.py` reads the model's bone and expression names from the `.pmx` and maps each part the figurine animates (head, arms, fingers, wink, smile, blush, ...) to the model's own name, using the usual MMD names (Japanese standard, then common English and Chinese ones).
 - The profile goes into the git-ignored `model.js`, with model-specific numbers (cheek and wave poses, framing). Parts the model lacks are listed and skipped, never an error.
 - `--profile my.json` merges the owner's own mapping on import.
-- VRM (VRoid) models are later: they need a different loader (`three-vrm`) and expression set.
+- VRM (VRoid) models are later: they need a different loader (`three-vrm`) and expression set. Now done: [ADR 0026](0026-vrm-models.md).
 
 ## Alternatives considered
 | Option | Why not |

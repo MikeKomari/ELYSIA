@@ -22,7 +22,7 @@ Everyday computer tasks (opening apps, quick look-ups, "what's the news") mean s
 ## Scope
 **In (phase 1):** wake word, hotkey and click activation; spoken conversation with follow-ups; web search and spoken summaries; open/close allowlisted apps; media control; long-term memory; the signet in two modes (compact orb, full-screen HUD with subtitles and task list); MCP servers the owner adds (after review).
 
-**Out:** sending messages (WhatsApp or other); deleting, moving or editing files; shell commands; scheduled tasks that survive a restart (short in-memory timers, alarms and reminders are in: R-21); mobile app; multiple users; Mac/Linux. The 3D figurine is phase 2.
+**Out:** sending messages (WhatsApp or other); deleting, moving or editing files; shell commands; recurring scheduled tasks (one-off timers, alarms and reminders are in, and survive a restart: R-21); mobile app; multiple users; Mac/Linux. The 3D figurine is phase 2.
 
 ## Requirements
 | ID | Requirement | Priority |
@@ -42,16 +42,19 @@ Everyday computer tasks (opening apps, quick look-ups, "what's the news") mean s
 | R-13 | Interrupt ELYSIA while she speaks (hotkey or click; wake word if echo allows). | Should |
 | R-14 | Typed input box in the HUD for quiet places. | Should |
 | R-15 | Media control: play/pause/next/volume. | Should |
-| R-16 | Mic mute toggle with a visible indicator on the signet. | Should |
+| R-16 | Mic mute toggle with a visible indicator on the signet; the mute survives a restart. | Should |
 | R-17 | Fall back to Edge-TTS, then Kokoro on the PC, then subtitles only, when the voice service fails (proposed [ADR 0019](adr/0019-kokoro-offline-voice-backup.md)). | Must |
-| R-18 | "Brief me": weather, headlines and (if an MCP is added) calendar in one short spoken summary. | Could |
-| R-19 | "Summarise what I copied": read the clipboard text and summarise it. | Could |
+| R-18 | "Brief me": weather, headlines and (if an MCP is added) calendar in one short spoken summary (proposed [ADR 0024](adr/0024-read-only-tools-for-briefings-and-clipboard.md)). | Could |
+| R-19 | "Summarise what I copied": read the clipboard text and summarise it, only when asked (proposed [ADR 0024](adr/0024-read-only-tools-for-briefings-and-clipboard.md)). | Could |
 | R-20 | 3D figurine beside the signet (phase 2). | Could |
 | R-21 | Answer time, date, day, timers, alarms, volume and media, battery, memory and screen lock at once, without the brain (proposed [ADR 0022](adr/0022-instant-answers-without-the-brain.md)). | Must |
 | R-22 | At least 30 everyday lines ("good morning", "good night") answered instantly from clips in her current voice. | Must |
 | R-23 | At least 15 emotions the brain can call with tags, each with a figurine animation and a tone of voice. | Must |
-| R-24 | Any MMD (.pmx) model can be used through a per-model profile; VRM later (proposed [ADR 0021](adr/0021-model-profile-for-any-mmd-model.md)). | Should |
+| R-24 | Any MMD (.pmx) model can be used through a per-model profile (proposed [ADR 0021](adr/0021-model-profile-for-any-mmd-model.md)), and any VRM model with no profile (proposed [ADR 0026](adr/0026-vrm-models.md)). | Should |
 | R-25 | Set-up from one script and one settings file (`setup.cmd`, `.env`); start from one script (`start.cmd`). | Must |
+| R-27 | Click her head, hair, cheek or hands and she reacts (SFW lines; a pout if poked too often). | Could |
+| R-28 | Optional camera, off unless the owner turns it on, that notices they are back and greets them; pictures never leave the PC or get saved (proposed [ADR 0025](adr/0025-opt-in-camera-presence.md)). | Could |
+| R-29 | A demo page that plays all her emotions one by one, with optional sound effects. | Could |
 
 ## Acceptance criteria
 - Saying "Elysia, open Spotify" with Spotify in `apps.yaml` opens it and ELYSIA confirms in one short sentence.
@@ -60,6 +63,8 @@ Everyday computer tasks (opening apps, quick look-ups, "what's the news") mean s
 - After "remember that I prefer metric units", a new conversation the next day answers in metric.
 - With Fish Audio blocked, ELYSIA still answers (Edge-TTS or subtitles), and the signet shows a warning.
 - The idle working set stays under 1 GB after 8 hours of running.
+- With the camera switched off, the webcam light is off after a restart; with it on, stepping away for 10 minutes and coming back gets one "welcome back".
+- With the mic muted, the hotkey and clicks don't open the microphone, and "MIC MUTED" shows on the HUD and the orb.
 
 ## Release plan
 | Phase | Contents | Status |
