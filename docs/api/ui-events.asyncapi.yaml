@@ -158,7 +158,7 @@ components:
               name:
                 type: string
                 enum: [smile, happy, laugh, wink, excited, love, blush, shy, playful, proud, surprised, curious,
-                       thinking, cheek, pout, sad, sorry, worried, sleepy, wave, nod]
+                       thinking, cheek, pout, sad, sorry, worried, sleepy, wave, nod, no, confused, thanks, relieved]
     task:
       name: task
       summary: Create or update one task-list row (upsert by id).

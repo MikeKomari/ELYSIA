@@ -13,7 +13,7 @@ We chose **strict whole-sentence matching before the brain** over **letting the 
 - **Phrases** (`defaults/phrases.yaml`): 34 everyday lines, 45 replies, each with an emotion. `setup.cmd` makes each reply once as a WAV clip in her current voice (`%LOCALAPPDATA%\ELYSIA\phrases\<voice>`). A change of voice means a new folder, and the core remakes missing clips in the background. Until a clip exists, the line is spoken live.
 - Order per turn: quick tools, phrases, app fast path, brain.
 - Timers and alarms show in the task list and are saved in SQLite. After a restart, future ones are set again; ones that came due while ELYSIA was off (within 12 hours) are announced once ("While I was away, ... came due").
-- The same clip mechanism voices her reactions when the owner clicks her head, hair, cheek or hands (a pout if poked four times in 20 seconds), and her "welcome back" line for the opt-in camera ([ADR 0025](0025-opt-in-camera-presence.md)).
+- The same clip mechanism voices her reactions when the owner right-clicks her head, hair, cheek or hands (a left click always means "talk") (a pout if poked four times in 20 seconds), and her "welcome back" line for the opt-in camera ([ADR 0025](0025-opt-in-camera-presence.md)).
 
 ## Alternatives considered
 | Option | Why not |

@@ -50,6 +50,10 @@ EMOTIONS: dict[str, Tone] = {
     "sleepy":    Tone(-18, -6, -15, "(relaxed)"),
     "wave":      Tone(6, 6, 0, "(joyful)"),
     "nod":       Tone(0, 0, 0, ""),
+    "no":        Tone(-4, -2, -4, "(sincere)"),     # a gentle head shake: politely can't or won't
+    "confused":  Tone(-2, 4, 0, "(confused)"),      # didn't catch that
+    "thanks":    Tone(-2, 4, 0, "(grateful)"),      # a small bow
+    "relieved":  Tone(-8, -2, -5, "(relaxed)"),     # a soft exhale: it worked after all
 }
 
 _TAG = re.compile(r"<\s*([a-zA-Z]{2,12})\s*/?\s*>")
@@ -111,4 +115,6 @@ def prompt_block() -> str:
     names = " ".join(f"<{n}>" for n in EMOTIONS)
     return ("Show your feelings with emotion tags. Put one tag right before the words it belongs to, "
             "at most one per sentence, for example: <happy> Morning~ <wink> Did you dream of me? "
-            f"Use only these tags: {names}. Tags are never read aloud.")
+            f"Use only these tags: {names}. Tags are never read aloud. "
+            "Use <confused> when you didn't catch what was said, <no> to decline politely, "
+            "<thanks> to thank or be thanked, and <relieved> when something finally works.")

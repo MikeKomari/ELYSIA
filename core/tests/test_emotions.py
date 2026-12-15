@@ -47,3 +47,11 @@ def test_protocol_emote():
     assert protocol.emote("wink")["name"] == "wink"
     with pytest.raises(protocol.ProtocolError):
         protocol.emote("dance")
+
+
+def test_new_everyday_emotions_have_tags_and_guidance():
+    from elysia.emotions import EMOTIONS, known, prompt_block, strip
+    for name in ("no", "confused", "thanks", "relieved"):
+        assert name in EMOTIONS and known(name.upper()) == name
+    assert "<confused> when you didn't catch" in prompt_block()
+    assert strip("<no> I can't open that one.") == "I can't open that one."
