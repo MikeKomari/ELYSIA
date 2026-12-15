@@ -365,7 +365,7 @@ def main(argv: list[str]) -> int:
         profile = build_profile([], [])
         profile["bones"] = {k: v[0] for k, v in BONES.items()}
         profile["morphs"] = {k: v[0] for k, v in MORPHS.items()}
-    for key in ("bones", "morphs", "cheek_pose", "wave_pose", "framing", "hit"):
+    for key in ("bones", "morphs", "cheek_pose", "wave_pose", "framing", "hit", "physics"):
         if isinstance(extra.get(key), dict):
             profile.setdefault(key, {}).update(extra[key])
     manifest = {

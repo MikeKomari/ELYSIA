@@ -62,13 +62,14 @@
   "use strict";
   // What each emotion looks like and the tag the brain writes for it (names match core/elysia/emotions.py).
   const ABOUT = {
-    smile: "A soft, easy smile.", happy: "Bright laugh-eyes, a little bounce.", laugh: "Leans back laughing.",
-    wink: "A sly wink.", excited: "Starry eyes, bouncing.", love: "Heart eyes, swaying.", blush: "Blushes and looks away.",
+    smile: "A soft, easy smile.", happy: "Bright laugh-eyes, a happy head bob.", laugh: "Leans back laughing.",
+    wink: "A sly wink.", excited: "Starry eyes, a happy head bob.", love: "Heart eyes, a gentle sway of the head.", blush: "Blushes and looks away.",
     shy: "Looks down, very shy.", playful: "Smug wink, leans in.", proud: "Chin up, pleased with herself.",
     surprised: "Wide eyes, leans back.", curious: "Head tilt, leans in.", thinking: "Looks up, finger to her cheek.",
     cheek: "Finger to her cheek, a little coy.", pout: "Pouts and turns away.", sad: "Head down, sad eyes.",
     sorry: "Apologetic nod.", worried: "Troubled brow.", sleepy: "Half-closed eyes, drooping.", wave: "Waves hello.",
-    nod: "A quick nod.",
+    nod: "A quick nod.", no: "A gentle head shake: politely no.", confused: "Head tilted: \"hm?\"",
+    thanks: "A small, warm bow.", relieved: "Eyes closed, a soft exhale.",
   };
   const $ = (s) => document.querySelector(s);
   const list = $("#list"), pad = list.lastElementChild;
@@ -114,6 +115,10 @@
     sleepy:    () => tone(0, 300, 1.1, "sine", .1, 180),
     wave:      () => [0, .16, .32].forEach((d) => tone(d, 1046, .14, "sine", .1, 1318)),
     nod:       () => tone(0, 220, .12, "sine", .2, 160),
+    no:        () => { tone(0, 520, .14, "sine", .1); tone(.18, 440, .2, "sine", .1); },
+    confused:  () => tone(0, 520, .35, "sine", .11, 760),
+    thanks:    () => { tone(0, 784, .25, "triangle", .12); tone(.16, 1047, .4, "triangle", .1); },
+    relieved:  () => tone(0, 660, .9, "sine", .1, 440),
   };
   function sfx(name) { if (soundOn && ctx && name && SFX[name]) { try { SFX[name](); } catch { /* audio is a nice-to-have */ } } }
 

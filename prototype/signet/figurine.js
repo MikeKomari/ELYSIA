@@ -4,7 +4,7 @@
 //   - blinking, breathing, weight shift, a small bow when she appears
 //   - head and eyes follow the mouse; state poses: listening leans in, thinking looks up, error droops
 //   - hair and dress move with the model's own physics (Bullet via ammo.js), if it loads
-//   - emotions: the core sends `emote` (from tags like <wink> in her reply); 21 face-and-body animations below
+//   - emotions: the core sends `emote` (from tags like <wink> in her reply); 25 face-and-body animations below
 // It reads ELYSIA's state from the page (body[data-state], --level, .hud) and never talks to the core.
 // Any MMD model works: model.js carries a profile mapping the parts we animate (head, wink, smile, ...) to that
 // model's own bone and expression names (written by tools/import_model.py). Missing parts are skipped.
@@ -40,6 +40,10 @@ const STD = {
   // (matched by `hair`, a regex on material names) anywhere, plus anything else within `around` of her head.
   hit: { crown: 1.7, face_w: .95, face_low: -.4, face_top: 1.5, around: 2.6, hand_r: 1.1,
          hair: "髪|髮|发|hair|ヘア|頭紗|头纱" },
+  // family friendly physics: `still` parts (regex on physics-body or spring-bone names) follow the body and never
+  // jiggle; `calm` parts (hair, veils) swing slowly, with at least `calm_damping` (0..1, higher = calmer).
+  physics: { still: "胸(?!飾)|おっぱい|乳|breast|bust|oppai", calm: "髪|髮|发|刘海|頭紗|头纱|紗|hair|ヘア|bang|veil",
+             calm_damping: .9 },
 };
 // VRM models (ADR 0026) have standard humanoid bones and expressions, so this one map fits every VRM.
 const IS_VRM = !!MODEL && (MODEL.format === "vrm" || /\.vrm$/i.test(MODEL.file || ""));
@@ -68,7 +72,8 @@ const WAVE = { arm: [3.39, .32, -1.76], elbow: [.1, 3.08, -.9], wrist: [0, 0, 0]
 
 // Emotions (same names as core/elysia/emotions.py). Each one, for `dur` seconds: face = expression weights,
 // and body moves: nod, tilt (head roll), cheek (finger to cheek), wave, bounce, shake (head), back (lean back),
-// lean (lean in), away (look away), droop (head down), chin (chin up), sway, up (look up).
+// lean (lean in), away (look away), droop (head down), chin (chin up), sway (head and shoulders), up (look up).
+// bounce: a happy head bob (she never hops; family friendly). bow: a small polite bow from the waist.
 const EMOTES = {
   smile:     { dur: 1.6, face: { smile: .7, joy: .25 }, tilt: .08 },
   happy:     { dur: 1.8, face: { laugh: .85, smile: .7, joy: .5 }, tilt: .18, bounce: .35 },
@@ -91,11 +96,38 @@ const EMOTES = {
   sleepy:    { dur: 3.0, face: { blink: .62, smile: .2 }, tilt: .25, droop: .4 },
   wave:      { dur: 2.4, face: { smile: .7, joy: .5 }, wave: 1 },
   nod:       { dur: 1.0, face: { smile: .4 }, nod: 1 },
+  no:        { dur: 1.6, face: { troubled: .45, smile: .15 }, shake: 1, tilt: .05 },
+  confused:  { dur: 2.0, face: { troubled: .6, surprised: .2, u: .3 }, tilt: .3, lean: .3 },
+  thanks:    { dur: 2.0, face: { laugh: .5, smile: .7 }, bow: 1 },
+  relieved:  { dur: 2.4, face: { blink: .75, smile: .55 }, back: .3, droop: .3 },
 };
 window.ELYSIA_EMOTES = Object.keys(EMOTES);   // for the page's test key and gallery.html
 window.ELYSIA_EMOTE_SECONDS = Object.fromEntries(Object.entries(EMOTES).map(([n, e]) => [n, e.dur]));
 const FACE_KEYS = [...new Set(Object.values(EMOTES).flatMap(e => Object.keys(e.face)))];
 const noise = (t, seed) => Math.sin(t * 1.3 + seed) * .5 + Math.sin(t * .71 + seed * 2.1) * .3 + Math.sin(t * 2.3 + seed * .7) * .2;
+
+// Physics, family friendly (see PROFILE.physics): applied once, before the model's physics starts.
+const PHYS = { still: "", calm: "", calm_damping: .9, ...(PROFILE.physics || {}) };
+const nameTest = (re) => re ? ((n) => new RegExp(re, "i").test(n || "")) : () => false;
+function tamePhysics(bodies) {          // MMD rigid bodies: type 0 follows its bone, 1-2 are simulated
+  const still = nameTest(PHYS.still), calm = nameTest(PHYS.calm);
+  for (const b of bodies) {
+    if (b.type !== 0 && still(b.name)) b.type = 0;
+    else if (b.type !== 0 && calm(b.name)) {
+      b.positionDamping = Math.max(b.positionDamping, PHYS.calm_damping);
+      b.rotationDamping = Math.max(b.rotationDamping, PHYS.calm_damping);
+    }
+  }
+}
+function tameSprings(manager) {         // VRM spring bones: stiffer and slower, chest springs held still
+  const still = nameTest(PHYS.still);
+  for (const j of manager?.joints || []) {
+    const s = j.settings, name = j.bone?.name;
+    if (still(name)) { s.stiffness = Math.max(s.stiffness, 4); s.dragForce = 1; continue; }
+    s.stiffness = Math.max(s.stiffness * 1.5, .5);
+    s.dragForce = Math.max(s.dragForce, .6);
+  }
+}
 
 let ammoPromise = null;
 function loadAmmo() {             // physics engine, loaded once, only when the model is on
@@ -145,12 +177,14 @@ class Figure {
         VRM.VRMUtils.rotateVRM0(vrm);                       // VRM 0.x faces away; turn it to the camera like VRM 1.0
         vrm.scene.traverse((o) => { o.frustumCulled = false; });
         this.VRMUtils = VRM.VRMUtils;
+        tameSprings(vrm.springBoneManager);
         this.mesh = vrm.scene;
         scene.add(vrm.scene);
         vrm.update(0);
       } else {
         const mesh = this.mesh = await new MMDLoader().loadAsync(BASE + MODEL.file);
         scene.add(mesh);
+        tamePhysics(mesh.geometry.userData.MMD?.rigidBodies || []);
         this.helper = new MMDAnimationHelper({ afterglow: 2 });
         this.helper.add(mesh, { physics, warmup: 90 });
       }
@@ -304,17 +338,17 @@ class Figure {
     const talk = level;
     const nod = talk * Math.sin(t * 9) * .05 + talk * .03;
 
-    const hop = M("bounce") * Math.abs(wob(4)) * .35;
-    const swayE = M("sway") * wob(2) * .5;
+    // family friendly: she never hops and her hips stay nearly still; joy shows in her face, head and shoulders
+    const swayE = M("sway") * wob(2);                           // love: a slow sway of the head and shoulders
     const c = this.b.center;
-    if (c) c.bone.position.copy(c.p).add(new THREE.Vector3(sway * .18 + swayE, breath * .04 - this.lean * .6 + hop, 0).multiplyScalar(this.U));
-    this.pose("groove", 0, sway * .05, sway * .015 + swayE * .05);
-    const bodyPitch = M("lean") * .08 - M("back") * .09 + M("droop") * .05 - M("chin") * .03;
-    this.pose("upper", breath * .012 + this.lean + bow + bodyPitch, -this.look.x * .12, -sway * .02);
-    this.pose("upper2", breath * .01 + M("back") * -.04 + M("bounce") * wob(8) * .015, -this.look.x * .1, 0);
-    const gNod = M("nod") * wob(4) * .12;
+    if (c) c.bone.position.copy(c.p).add(new THREE.Vector3(sway * .04, breath * .03 - this.lean * .6, 0).multiplyScalar(this.U));
+    this.pose("groove", 0, sway * .015, sway * .004);
+    const bodyPitch = M("lean") * .08 - M("back") * .09 + M("droop") * .05 - M("chin") * .03 + M("bow") * .16;
+    this.pose("upper", breath * .012 + this.lean + bow + bodyPitch, -this.look.x * .12, -sway * .015 + swayE * .03);
+    this.pose("upper2", breath * .01 + M("back") * -.04, -this.look.x * .1, 0);
+    const gNod = M("nod") * wob(4) * .12 + M("bounce") * wob(4) * .05;   // "bounce": a happy little head bob
     const gTilt = M("tilt") * 1.2 + (gs && gs.cheek ? -.14 * M("cheek") : 0);       // cheek: lean into her hand
-    const gPitch = gNod + M("droop") * .22 - M("chin") * .14 - M("up") * .18 + M("away") * .1;
+    const gPitch = gNod + M("droop") * .22 - M("chin") * .14 - M("up") * .18 + M("away") * .1 + M("bow") * .12;
     const gYaw = M("away") * .35 + M("shake") * wob(6) * .25 + M("up") * .15;
     this.pose("neck", this.look.y * .25 + nod + gPitch * .45, -this.look.x * .3 + gYaw * .4, this.tilt * .4 + gTilt * .4);
     this.pose("head", this.look.y * .35 + nod * .6 + gPitch * .55, -this.look.x * .4 - M("cheek") * .06 + gYaw * .6,

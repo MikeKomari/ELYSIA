@@ -88,6 +88,8 @@ The importer prints the parts the model lacks (for example `pout`); those animat
 - `bones` / `morphs`: which of the model's bones and expressions play each part (`head`, `wink`, `blush`, ...).
 - `cheek_pose`, `wave_pose`: arm angles for the finger-to-cheek and wave moves. They were found for the first model; adjust them if the hand misses.
 - `framing`: `head_margin` (space above the head) and `bottom` (how far down the shot goes).
+- `hit`: sizes of the touch zones (head, cheek, hands) and which materials count as hair.
+- `physics`: kept family friendly. `still` names the physics parts that never jiggle (the chest), `calm` the parts that swing slowly (hair, veils), and `calm_damping` how slowly (0 to 1; higher is calmer). Names are matched as a regular expression.
 To keep your changes across re-imports, save them as JSON and pass `--profile my-profile.json`. Press `E` in the HUD to try every emotion.
 
 ## Emotions look wrong or never play

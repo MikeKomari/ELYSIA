@@ -9,7 +9,7 @@ The owner wants her to feel alive: at least 15 animations the brain can call, a 
 
 ## Decision
 We chose **inline tags in her reply** (`<happy> Morning~ <wink> Did you dream of me?`) over **a separate tool call per emotion**:
-- 21 tags (smile, happy, laugh, wink, excited, love, blush, shy, playful, proud, surprised, curious, thinking, cheek, pout, sad, sorry, worried, sleepy, wave, nod), listed in `core/elysia/emotions.py` and taught in the persona prompt.
+- 25 tags (smile, happy, laugh, wink, excited, love, blush, shy, playful, proud, surprised, curious, thinking, cheek, pout, sad, sorry, worried, sleepy, wave, nod, no, confused, thanks, relieved), listed in `core/elysia/emotions.py` and taught in the persona prompt.
 - The core strips tags from the stream (even when one is split across chunks), so they never reach subtitles, memory or the voice. Unknown tags are dropped.
 - Each sentence carries the emotion in force when it starts. Just before that sentence plays, the core sends `emote` to the UI, and the figurine plays that face and body animation.
 - Tone of voice per emotion: Edge-TTS rate, pitch and volume; Kokoro speed; Fish Audio emotion markers (e.g. `(happy)`) when a Fish key is used.

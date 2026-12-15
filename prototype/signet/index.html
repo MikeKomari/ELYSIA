@@ -851,13 +851,15 @@
   $("#bMode").addEventListener("click", toggleMode);
   $("#bDemo").addEventListener("click", demo);
   const stage = $("#stage");
-  stage.addEventListener("click", (e) => {
-    // click to interact: a click on her head, hair, cheek or hands gets a reaction; anywhere else talks to her
-    const area = e.detail > 0 && window.elysiaHitArea ? window.elysiaHitArea(e.clientX, e.clientY) : null;
-    if (area) {
-      if (LIVE) return send("poke", { area });
-      return dispatchEvent(new CustomEvent("elysia:emote", { detail: { name: { head: "happy", hair: "playful", cheek: "blush", hands: "shy" }[area] } }));
-    }
+  // touch her: right-click her head, hair, cheek or hands for a reaction. A left click always talks, so the two never mix.
+  stage.addEventListener("contextmenu", (e) => {
+    const area = window.elysiaHitArea ? window.elysiaHitArea(e.clientX, e.clientY) : null;
+    if (!area) return;                   // not on her: the browser's own menu
+    e.preventDefault();
+    if (LIVE) return send("poke", { area });
+    dispatchEvent(new CustomEvent("elysia:emote", { detail: { name: { head: "happy", hair: "playful", cheek: "blush", hands: "shy" }[area] } }));
+  });
+  stage.addEventListener("click", () => {
     if (LIVE) return send("activate");
     if (body.dataset.state === "idle") setState("listening"); else if (body.dataset.state === "listening") setState("idle");
   });

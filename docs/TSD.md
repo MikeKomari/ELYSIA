@@ -17,10 +17,10 @@ Status: phase 1a in progress. Built: core skeleton, settings, logging, memory, U
 | Name | Responsibility | Tech | Path in repo |
 |---|---|---|---|
 | Signet UI | Signet animation, compact/HUD modes, subtitles, task list, typed input, mic and camera switches with badges, click to interact | HTML, SVG + CSS 3D | `prototype/signet/index.html` |
-| Emotion gallery | Demo page: scroll through all 21 emotions on her figurine, with optional sound effects made in the browser | HTML, Web Audio | `prototype/signet/gallery.html` |
+| Emotion gallery | Demo page: scroll through all 25 emotions on her figurine, with optional sound effects made in the browser | HTML, Web Audio | `prototype/signet/gallery.html` |
 | Emblem tracer | Turns the owner's emblem image into the git-ignored shape file the UI animates | Python, OpenCV, potracer | `tools/trace_signet.py` |
 | Theme importer | Turns a character art pack into the git-ignored theme pack: muted palette, dim sky, skill icons, portrait ([ADR 0013](adr/0013-character-theme-pack-stays-local.md)) | Python, Pillow | `tools/import_theme.py` → `prototype/signet/assets/theme/` |
-| Figurine | MMD or VRM model ([ADR 0026](adr/0026-vrm-models.md)) in the HUD instead of the signet: half-body shot, procedural idle and state poses, lip movement from the speech level, blinking, hair/cloth physics, 21 emotion animations played on `emote` ([ADR 0020](adr/0020-emotion-tags-and-playful-persona.md)); reads the model's profile to find its bones and expressions ([ADR 0021](adr/0021-model-profile-for-any-mmd-model.md)); lite mode unloads it ([ADR 0014](adr/0014-mmd-figurine-replaces-signet-in-hud.md)); finds which part of her a click hit (head, hair, cheek, hands) | three.js 0.171 (vendored), MMDLoader, ammo.js wasm; GLTFLoader and three-vrm 3.6 for VRM | `prototype/signet/figurine.js`, `vendor/three/`, `vendor/three-vrm/` |
+| Figurine | MMD or VRM model ([ADR 0026](adr/0026-vrm-models.md)) in the HUD instead of the signet: half-body shot, procedural idle and state poses, lip movement from the speech level, blinking, hair/cloth physics (family friendly: chest physics held still, hair and veils damped, no hops or hip swings), 25 emotion animations played on `emote` ([ADR 0020](adr/0020-emotion-tags-and-playful-persona.md)); reads the model's profile to find its bones and expressions ([ADR 0021](adr/0021-model-profile-for-any-mmd-model.md)); lite mode unloads it ([ADR 0014](adr/0014-mmd-figurine-replaces-signet-in-hud.md)); finds which part of her a right-click hit (head, hair, cheek, hands) | three.js 0.171 (vendored), MMDLoader, ammo.js wasm; GLTFLoader and three-vrm 3.6 for VRM | `prototype/signet/figurine.js`, `vendor/three/`, `vendor/three-vrm/` |
 | Model importer | Turns an MMD model zip into the git-ignored model folder: ASCII texture names, WebP textures ≤ 2048 px, and a profile mapping the parts we animate to the model's own bone and expression names. A `.vrm` is copied as it is, with its usage terms | Python, Pillow | `tools/import_model.py` → `prototype/signet/assets/model/` |
 | Set-up | `setup.cmd` (Python check, private venv, packages, `.env`) then `python -m elysia.setup`: theme and model import, Whisper and Kokoro downloads, phrase clips, Claude Code check. Each step idempotent; one failure doesn't stop the rest. `start.cmd` runs the core and opens the page | Windows batch, Python | `setup.cmd`, `start.cmd`, `core/elysia/setup.py`, `core/elysia/speech/model_files.py` |
 | Console | Pastel terminal output; plain text when piped or `NO_COLOR` is set | Python, ANSI colours | `core/elysia/console.py` |
@@ -59,7 +59,7 @@ Two internal interfaces. Neither is network-exposed.
 | core → UI | `subtitle` | `{turn_id, who: user\|elysia, text, final: bool}` |
 | core → UI | `task` | `{task_id, title, status: pending\|running\|done\|blocked}` |
 | core → UI | `mode` | `{mode: compact\|hud}` |
-| core → UI | `emote` | `{name}` (one of 21 emotions) |
+| core → UI | `emote` | `{name}` (one of 25 emotions) |
 | core → UI | `mic` | `{muted: bool}` |
 | core → UI | `camera` | `{on: bool, available: bool, reason?}` |
 | UI → core | `activate` | `{}` (click on signet) |
@@ -83,7 +83,7 @@ The formal contract is [`api/ui-events.asyncapi.yaml`](api/ui-events.asyncapi.ya
 
 Notes on the flows:
 - **Instant answers.** Each turn tries, in order: quick tools (time, timers, volume, ...), phrases ("good morning"), then the app fast path, and only then the brain. Each matches the whole sentence only, so real questions still reach the brain ([ADR 0022](adr/0022-instant-answers-without-the-brain.md)).
-- **Click to interact.** A click on her head, hair, cheek or hands (found by a ray cast onto the model) sends `poke`; she answers with a fixed line and emotion from `phrases.yaml`, or pouts after four pokes in 20 s. Clicks never interrupt a turn. A click anywhere else still means "talk".
+- **Touch her.** A right-click on her head, hair, cheek or hands (found by a ray cast onto the model) sends `poke`; she answers with a fixed line and emotion from `phrases.yaml`, or pouts after four pokes in 20 s. Pokes never interrupt a turn. A left click always means "talk", wherever it lands, so talking and touching never collide.
 - **Brief me.** A normal brain turn: `weather`, then web search for two or three headlines, spoken in up to three sentences ([ADR 0024](adr/0024-read-only-tools-for-briefings-and-clipboard.md)).
 - **Fast path.** Simple "open/close <app>" commands that exactly match `apps.yaml` skip Claude entirely: lower latency, no subscription use.
 - **Emotions.** The brain writes tags such as `<wink>` before the words they belong to. The core removes them from subtitles, memory and speech, gives each sentence the emotion in force when it starts, and sends `emote` to the UI just before that sentence plays. The sentence is spoken in that emotion's tone ([ADR 0020](adr/0020-emotion-tags-and-playful-persona.md)).
@@ -100,7 +100,7 @@ Notes on the flows:
 ## Persona
 Added to Claude Code with `--append-system-prompt`:
 - Playful, bubbly, elegant and kind; a little flirty in a teasing, wholesome way; always safe for work ([ADR 0020](adr/0020-emotion-tags-and-playful-persona.md)). Speaks like a person: short sentences, contractions, no filler, no lists, no markdown.
-- Shows feelings with one of 21 emotion tags per sentence; tags are never read aloud.
+- Shows feelings with one of 25 emotion tags per sentence; tags are never read aloud.
 - Default reply of at most 2 sentences. Offer more ("Want details?") instead of giving it.
 - Say what she's doing before slow work ("Give me a moment.").
 - Refuse out-of-scope actions in one sentence, without lecturing.

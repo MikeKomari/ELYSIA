@@ -39,9 +39,9 @@ On Windows, with Python 3.12+ and Claude Code installed and signed in:
 1. Double-click **`setup.cmd`**. The first time it opens `.env` in Notepad: fill in what you have (all optional: keys, paths to your theme and model zips), save and close. It installs everything, downloads her hearing (Whisper, ~145 MB) and her offline voice (Kokoro, ~120 MB), and makes her instant phrase clips. Safe to run again.
 2. Double-click **`start.cmd`**. Her page opens in your browser.
 
-Press `Win+Alt+E` or click her, then speak: the microphone opens only then (push to talk). Hearing runs on your PC; she speaks with Edge-TTS, and with Kokoro on your PC when offline. She answers the time, timers, alarms, volume, music, battery and 34 everyday lines ("good morning") instantly, without the brain, and shows 21 emotions (`E` in the HUD cycles them). Change the microphone mode, voices, hearing and brain from **SETTINGS** (`,`); changes apply after a restart. Details and manual steps: [runbook](docs/runbook.md).
+Press `Win+Alt+E` or click her, then speak: the microphone opens only then (push to talk). Hearing runs on your PC; she speaks with Edge-TTS, and with Kokoro on your PC when offline. She answers the time, timers, alarms, volume, music, battery and 34 everyday lines ("good morning") instantly, without the brain, and shows 25 emotions (`E` in the HUD cycles them). Change the microphone mode, voices, hearing and brain from **SETTINGS** (`,`); changes apply after a restart. Details and manual steps: [runbook](docs/runbook.md).
 
-Click her head, hair, cheek or hands in the HUD and she reacts. Ask "brief me" for the time, weather and your timers, or "summarise what I copied". The **MIC** button mutes the microphone; the **CAMERA** button (off by default) lets her notice you're back and greet you ([ADR 0025](docs/adr/0025-opt-in-camera-presence.md)). For a wake word, train your own: [Train the wake word](docs/runbook.md#train-the-wake-word).
+Right-click her head, hair, cheek or hands in the HUD and she reacts (a left click always means "talk"). Ask "brief me" for the time, weather and your timers, or "summarise what I copied". The **MIC** button mutes the microphone; the **CAMERA** button (off by default) lets her notice you're back and greet you ([ADR 0025](docs/adr/0025-opt-in-camera-presence.md)). For a wake word, train your own: [Train the wake word](docs/runbook.md#train-the-wake-word).
 
 Keys in `.env` sit in plain text on your PC (git-ignored, [ADR 0018](docs/adr/0018-keys-in-a-local-env-file.md)). Never force-add `.env` to git. To keep a key out of files, use `core\.venv\Scripts\python -m elysia.secrets set nous_api_key` instead.
 
@@ -77,7 +77,7 @@ Then open [`prototype/signet/index.html`](prototype/signet/index.html) in Edge o
 | `B` | Replay boot animation |
 | `F` | Switch compact orb / full-screen HUD (or double-click the signet) |
 | `S` | Run a demo conversation |
-| `E` | Play the next of her 21 emotions |
+| `E` | Play the next of her 25 emotions |
 | `D` | Hide the prototype controls |
 | `M` | Lite mode: turn the figurine and decorative effects off or on (also the button top right) |
 | `,` | Settings panel (live mode): microphone, hearing, voice, brain |
@@ -101,7 +101,7 @@ ELYSIA is not affiliated with or endorsed by HoYoverse. The characters and their
 - **Built (phase 1a, steps 1–3):** core skeleton, settings, JSON logs, SQLite memory, UI bridge (WebSocket contract), Claude Code session (locked down, crash-resume), tools MCP server, fast path, typed turns.
 - **Built (phase 1a, step 4):** voice: microphone and speaker, wake word (openWakeWord, needs your trained model), global hotkey, end-of-speech detection (Silero, energy fallback), speech-to-text (local Whisper by default; Fish Audio or Groq optional), Edge-TTS voice (Fish Audio optional) with a subtitles-only fallback, push to talk, follow-up window, interrupt by hotkey or click, HUD settings panel. Not yet run on a Windows PC end to end.
 - **Built:** backup brain on Nous Portal with automatic failover, DuckDuckGo web search, keys in Windows Credential Manager. Tested live against Nous Portal.
-- **Built:** one-click `setup.cmd` / `start.cmd` with a `.env` file; Kokoro offline voice backup; 21 emotion tags (face, body, tone of voice); quick tools and 34 instant phrases without the brain; any MMD model through a per-model profile. Proposed ADRs 0018–0022.
+- **Built:** one-click `setup.cmd` / `start.cmd` with a `.env` file; Kokoro offline voice backup; 25 emotion tags (face, body, tone of voice); quick tools and 34 instant phrases without the brain; any MMD model through a per-model profile. Proposed ADRs 0018–0022.
 - **Built:** click to interact; timers that survive a restart; mic mute; brief me and clipboard summary (weather from Open-Meteo); VRM models; opt-in camera greeting; emotion gallery. Proposed ADRs 0024–0026. Not yet run on Windows.
 - **Tests:** 179, with fakes for audio, Claude, Whisper, Kokoro and vendors.
 - **Next:** try voice and the backup brain on Windows with real keys and measure latency (TSD open question 1); measure RAM with the camera on and off.
